@@ -115,13 +115,13 @@ function dropHint() {
   hint.classList.add('is-gone');
 }
 setTimeout(dropHint, 14000);
+hud.addEventListener('click', dropHint); // whoever has found the controls no longer needs it
 
 function measureHud() {
   const open = !card.hidden, w = scene.clientWidth, h = scene.clientHeight;
   const px = hud.offsetHeight + 10;
+  scene.style.setProperty('--hud', hud.offsetHeight + 'px'); // the hint, the panel and the card sit just above the controls, however tall those are
   world.setHud(px);
-  const bar = scene.querySelector('.topbar').offsetHeight, tip = $('hint');
-  world.setRoof(narrow.matches ? Math.max(bar, tip.offsetTop + tip.offsetHeight) : bar);
   if (!open) world.setFree(null);
   else if (narrow.matches) world.setFree({ l: 0, r: w, t: 64, b: h - card.offsetHeight - 20 });
   else world.setFree({ l: card.offsetLeft + card.offsetWidth + 10, r: w, t: 84, b: h - px });

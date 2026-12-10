@@ -60,6 +60,22 @@ export function createWorld(scene, hooks = {}) {
 
   /* ---------------------------------------------------------------- view */
 
+  // On a narrow screen the name is set in two lines that stand on the horizon, while the words at the top of the
+  // page hang down towards it, and on a short screen the two would meet. So the name is given whatever sky is left
+  // under the words. Where that would cost it more than a fifth of its size, the one-sentence introduction steps
+  // aside instead: the page says the same thing again directly below the scene.
+  const narrow = matchMedia('(max-width: 720px)');
+  function fitName(bar, horizon) {
+    scene.classList.remove('no-lede');
+    scene.style.removeProperty('--name-max');
+    if (!bar || !narrow.matches) return;
+    const full = parseFloat(getComputedStyle(monument).fontSize);
+    const fit = () => (horizon - bar.offsetHeight - 6) / 1.52; // two lines of capitals, measured up from the horizon
+    if (fit() >= full) return;
+    if (fit() < full * 0.8) scene.classList.add('no-lede');
+    scene.style.setProperty('--name-max', Math.max(20, Math.floor(fit())) + 'px');
+  }
+
   function layout() {
     const r = scene.getBoundingClientRect();
     view.w = Math.max(1, r.width);
@@ -68,9 +84,14 @@ export function createWorld(scene, hooks = {}) {
     const minW = view.w < 720 ? 800 : 1150;
     if (view.w / s < minW) s = view.w / minW;
     view.base = s;
-    // flying lanes live in the strip of sky between the top bar and the big name
     const top0 = 1000 + view.hud / s - view.h / s;
-    const bar = scene.querySelector('.topbar'), mr = monument.getBoundingClientRect();
+    const bar = scene.querySelector('.topbar');
+    fitName(bar, (HORIZON - top0) * s);
+    // how much of the top of the scene (in px) is covered by words: the moon and the toast stay below it
+    view.roof = bar ? bar.offsetHeight : 0;
+    scene.style.setProperty('--roof', view.roof + 'px');
+    // flying lanes live in the strip of sky between the top bar and the big name
+    const mr = monument.getBoundingClientRect();
     const bandTop = top0 + (bar ? bar.offsetHeight + 8 : 80) / s;
     const bandBot = Math.max(bandTop + 150, HORIZON - (mr.height / (cam.z || 1)) * 0.9 / s);
     const k = clamp((bandBot - bandTop) / 290, 0.5, 0.8);
@@ -548,10 +569,14 @@ export function createWorld(scene, hooks = {}) {
     onScreen = es[0].isIntersecting;
     onScreen ? start() : stop();
   }).observe(scene);
-  new ResizeObserver(() => {
+  // the words at the top are watched as well: they wrap differently in the other language, and once the typeface arrives
+  const resized = new ResizeObserver(() => {
     layout();
     applyView(0);
-  }).observe(scene);
+  });
+  resized.observe(scene);
+  const topbar = scene.querySelector('.topbar');
+  if (topbar) resized.observe(topbar);
 
   const api = {
     L, view, cam, state, instances, crossing, scenery, svg, monument,
@@ -564,8 +589,6 @@ export function createWorld(scene, hooks = {}) {
       view.hud = px;
       layout();
     },
-    // how much of the top of the scene (in px) is covered by text: the moon stays below it
-    setRoof(px) { view.roof = px; },
     // the part of the scene (in px) not covered by the open card
     setFree(rect) {
       view.free = rect;

@@ -313,6 +313,8 @@ a:hover {
   border-radius: 999px;
   padding: 6px 13px;
   min-height: 36px;
+  flex: none;
+  white-space: nowrap;
   cursor: pointer;
 }
 .lang:hover {
@@ -434,11 +436,13 @@ a:hover {
   fill: currentColor;
 }
 
+/* The hint, the conditions panel, the card and the way back from the painting all sit just above the controls.
+   main.js writes the height of the controls into --hud, so they keep their distance when the prompt wraps. */
 .hint {
   position: absolute;
   z-index: 3;
   left: var(--pad);
-  bottom: 92px;
+  bottom: calc(var(--hud, 72px) + 20px);
   margin: 0;
   padding: 7px 12px;
   font-size: 14.5px;
@@ -447,6 +451,7 @@ a:hover {
   background: rgba(22, 32, 74, 0.82);
   border-radius: 10px;
   pointer-events: none;
+  text-wrap: balance;
   transition: opacity 0.5s;
 }
 .hint.is-gone {
@@ -457,7 +462,7 @@ a:hover {
   position: absolute;
   z-index: 5;
   right: var(--pad);
-  bottom: 92px;
+  bottom: calc(var(--hud, 72px) + 20px);
   width: min(320px, calc(100% - 2 * var(--pad)));
   display: grid;
   gap: 8px;
@@ -467,6 +472,7 @@ a:hover {
   border: 2.5px solid var(--ink);
   border-radius: 18px;
   box-shadow: 0 5px 0 var(--ink);
+  color-scheme: light; /* the panel is pale at any hour, so its sliders are too */
 }
 .conditions[hidden],
 .card[hidden],
@@ -512,7 +518,7 @@ a:hover {
   position: absolute;
   z-index: 5;
   left: var(--pad);
-  bottom: 96px;
+  bottom: calc(var(--hud, 72px) + 24px);
   width: min(400px, calc(100% - 2 * var(--pad)));
   padding: 14px 18px 18px;
   color: var(--ink);
@@ -640,35 +646,42 @@ a:hover {
   background: var(--sunny);
 }
 
+/* Centred between the page margins rather than pushed out from the middle, which would cap it at half the width.
+   It hangs just under the words at the top of the scene; world.js writes their height into --roof. */
 .toast {
   position: absolute;
   z-index: 6;
-  left: 50%;
-  top: 84px;
-  max-width: min(520px, calc(100% - 2 * var(--pad)));
+  left: var(--pad);
+  right: var(--pad);
+  top: calc(var(--roof, 64px) + 20px);
+  width: fit-content;
+  max-width: 520px;
+  margin: 0 auto;
   padding: 9px 15px;
   font-weight: 700;
   font-size: 15px;
   color: var(--shell);
   background: var(--ink);
   border-radius: 12px;
-  transform: translate(-50%, -14px);
+  transform: translateY(-14px);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.25s, transform 0.25s;
   text-align: center;
+  text-wrap: pretty;
 }
 .toast.is-on {
   opacity: 1;
-  transform: translate(-50%, 0);
+  transform: none;
 }
 .noscript {
   position: absolute;
   z-index: 6;
-  left: 50%;
+  left: var(--pad);
+  right: var(--pad);
   bottom: 110px;
-  transform: translateX(-50%);
-  margin: 0;
+  width: fit-content;
+  margin: 0 auto;
   padding: 10px 16px;
   background: var(--shell);
   color: var(--ink);
@@ -763,7 +776,7 @@ a:hover {
   position: absolute;
   z-index: 3;
   left: var(--pad);
-  bottom: 92px;
+  bottom: calc(var(--hud, 72px) + 20px);
   padding: 7px 14px;
   font: 700 14.5px var(--sans);
   color: var(--ink);
@@ -1014,9 +1027,10 @@ html[data-phase='night'] .results .mk-q { color: #a3b0de; }
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 24px;
-  max-width: 1280px;
+  /* as wide as the text above it, so that its rule ends where the text does */
+  width: min(calc(1280px - 2 * var(--pad)), calc(100% - 2 * var(--pad)));
   margin: clamp(64px, 10vw, 130px) auto 0;
-  padding: 22px var(--pad) 36px;
+  padding: 22px 0 36px;
   border-top: 1.5px solid var(--rule);
   color: var(--muted);
   font-size: 15px;
@@ -1046,18 +1060,29 @@ html[data-phase='night'] .results .mk-q { color: #a3b0de; }
     gap: 10px;
     padding-top: 10px;
   }
+  /* the four links and the language switch share one line on any phone, down to 320px */
   .nav {
     width: 100%;
     justify-content: space-between;
-    gap: 6px;
-    font-size: 15px;
+    gap: 4px;
+    font-size: clamp(12.5px, 3.9vw, 15px);
+  }
+  .nav a {
+    font-stretch: 100%;
+  }
+  .lang {
+    font-size: inherit;
   }
   .lede {
     font-size: 14.5px;
     max-width: 24em;
   }
+  /* world.js measures the sky left under these words: it caps the name with --name-max and, on a short screen, sets .no-lede */
+  .scene.no-lede .lede {
+    display: none;
+  }
   .monument {
-    font-size: min(19.4vw, 15vh);
+    font-size: min(19.4vw, 15vh, var(--name-max, 100vw));
     white-space: normal;
     text-align: center;
   }
@@ -1079,39 +1104,40 @@ html[data-phase='night'] .results .mk-q { color: #a3b0de; }
     margin: 0;
     justify-content: space-between;
   }
+  /* the button with a word on it takes the room the word needs; the four icons share the rest */
   .tool {
-    flex: 1;
+    flex: 1 1 0;
     min-width: 0;
     padding: 0 6px;
   }
   .tool-wide {
-    flex: 2.5;
-    font-size: 14px;
-    gap: 5px;
+    flex: 0 0 auto;
+    padding: 0 10px;
+    font-size: 13.5px;
+    font-stretch: 100%;
+    gap: 6px;
+  }
+  /* One line, centred in the strip of sand between the road and the controls: clear of the name, and of the wheels.
+     The hint says less here (see i18n.js) so that it fits. */
+  .hint,
+  .starry-exit {
+    right: var(--pad);
+    bottom: calc(var(--hud, 138px) + 6px);
+    width: fit-content;
+    margin: 0 auto;
+    font-size: 13.5px;
   }
   .hint {
-    left: 50%;
-    right: auto;
-    top: 138px;
-    bottom: auto;
-    width: max-content;
-    max-width: calc(100% - 2 * var(--pad));
-    transform: translateX(-50%);
+    padding: 5px 12px;
+    font-size: clamp(11.5px, 3.45vw, 13.5px);
     text-align: center;
-    font-size: 13.5px;
   }
-  .starry-exit {
-    left: 50%;
-    top: 138px;
-    bottom: auto;
-    transform: translateX(-50%);
-    font-size: 13.5px;
-  }
-  .starry-exit:active {
-    transform: translate(-50%, 3px);
+  .hint .more {
+    display: none;
   }
   .conditions {
-    bottom: 158px;
+    left: var(--pad);
+    width: auto;
   }
   .card {
     bottom: 12px;
@@ -1145,15 +1171,39 @@ html[data-phase='night'] .results .mk-q { color: #a3b0de; }
   }
   .scene.has-card .topbar {
     color: #fff;
+  }
+  /* a shade behind the links while a card is open; it hangs below the bar without changing the bar's height */
+  .scene.has-card .topbar::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 -22px;
     background: linear-gradient(rgba(22, 32, 74, 0.6), rgba(22, 32, 74, 0));
-    padding-bottom: 22px;
+    pointer-events: none;
   }
   .cv li,
   .awards li {
     grid-template-columns: 1fr;
   }
+  /* straight under the links, over the introduction: for a moment it hides a sentence already read, not the name */
   .toast {
-    top: 118px;
+    top: 56px;
+  }
+}
+
+/* narrower than any current phone: the word goes, the button and its name stay */
+@media (max-width: 340px) {
+  .tool-wide {
+    flex: 1 1 0;
+    padding: 0 6px;
+  }
+  .tool-wide span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
