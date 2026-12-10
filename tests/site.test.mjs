@@ -243,3 +243,33 @@ test('the painting is painted in one manner throughout', async () => {
   assert.match(painter, /function layLines\(boil\)/);
 });
 
+
+test('the first screen fits a phone as a browser really shows it', async () => {
+  const read = (f) => readFile(new URL('assets/' + f, root), 'utf8');
+  const [css, world, main, specimens] = await Promise.all([read('css/main.css'), read('js/scene/world.js'), read('js/main.js'), read('js/scene/specimens.js')]);
+  // the name takes the sky that is left under the words at the top, and the introduction steps aside when there is too little
+  assert.match(css, /\.monument \{\s*font-size: min\(19\.4vw, 15vh, var\(--name-max, 100vw\)\);/);
+  assert.match(css, /\.scene\.no-lede \.lede \{\s*display: none;/);
+  assert.match(world, /function fitName\(bar, horizon\)/);
+  assert.match(world, /setProperty\('--name-max'/);
+  assert.match(world, /resized\.observe\(topbar\)/, 'the words at the top wrap differently in the other language');
+  // the links and the language switch stay on one line
+  assert.match(css, /\.lang \{[^}]*flex: none;\s*white-space: nowrap;/);
+  // hint, panel and card sit above the controls however tall those are
+  assert.match(main, /setProperty\('--hud'/);
+  assert.ok(css.split('var(--hud,').length - 1 >= 5);
+  // on a phone the hint is one line: it leaves out the parts marked `more`, and is still a sentence without them
+  assert.match(css, /\.hint \.more \{\s*display: none;/);
+  for (const l of ['en', 'zh']) {
+    assert.ok(STR[l].hint.split('class="more"').length - 1 >= 2, `${l}.hint marks what a phone leaves out`);
+    const short = STR[l].hint.replace(/<span class="more">.*?<\/span>/g, '');
+    assert.doesNotMatch(short, /<|\s\.|。。|\.\./, `${l}.hint without its extras: ${short}`);
+    assert.ok(short.length <= 48, `${l}.hint has to fit one line of a phone`);
+  }
+  // a message centred by `left: 50%` can never be wider than half the screen
+  assert.doesNotMatch(css.match(/\.toast \{[^}]*\}/)[0], /left: 50%/);
+  // the panel is pale at any hour, so its sliders must not follow the dark scheme of the night page
+  assert.match(css.match(/\.conditions \{[^}]*\}/)[0], /color-scheme: light/);
+  // the banner is cut to the length of its words
+  assert.match(specimens, /getComputedTextLength\(\)/);
+});

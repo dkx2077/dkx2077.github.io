@@ -675,7 +675,7 @@ export const SPECIMENS = [
 
   /* ----------------------------------------------------------------- 16 */
   {
-    id: 'flight', lane: 'sky', x: 700, v: 110, w: 640, h: 300, box: [-470, -280, 640, 300], link: 'about', bell: [40, -150],
+    id: 'flight', lane: 'sky', x: 700, v: 110, w: 700, h: 300, box: [-530, -280, 700, 300], link: 'about', bell: [40, -150],
     name: L('Pedal-powered flight', '脚踏飞行'),
     prompt: L('a pelican riding a bicycle, airborne', '一只鹈鹕骑自行车（空中版）'),
     note: L('It can already fly. It bolted wings onto a bicycle and pedals instead.', '它本来就会飞，却选择给自行车装上翅膀，然后用脚蹬。'),
@@ -697,6 +697,11 @@ export const SPECIMENS = [
       const txt = T(ban, 0, 0, '', { class: 'banner-text', 'text-anchor': 'middle' });
       const words = () => (world.state.lang === 'zh' ? '论文在下面，请往下滑' : 'the research is further down');
       txt.textContent = words();
+      // The cloth is cut to the length of what is written on it, in whichever language and typeface that turns out
+      // to be: it is measured when the words change, and again once the page's own typeface has arrived.
+      let half = 152, cut = false;
+      const recut = () => (cut = false);
+      globalThis.document?.fonts?.ready.then(recut);
       const lp = pulse();
       return {
         update(f) {
@@ -716,12 +721,17 @@ export const SPECIMENS = [
           const by = -70 + Math.sin(f.t * 2.2) * 10, rot = Math.sin(f.t * 1.8) * 4 + a * 360;
           set(rope, 'd', `M-75 -46Q-110 ${f1(by + 20)} -150 ${f1(by)}`);
           set(ban, 'transform', `translate(-150 ${f1(by)}) rotate(${f1(rot)})`);
-          const k = Math.sin(f.t * 6) * 5;
-          set(cloth, 'd', `M0 -22q-76 ${f1(k)} -152 0t-152 0l16 22l-16 22q76 ${f1(-k)} 152 0t152 0Z`);
-          set(txt, 'transform', `translate(-146 7)`);
+          if (!cut) {
+            let len = 0;
+            try { len = txt.getComputedTextLength(); } catch {}
+            if (len) (half = Math.max(110, Math.ceil(len / 2) + 22)), (cut = true);
+          }
+          const k = Math.sin(f.t * 6) * 5, h = half;
+          set(cloth, 'd', `M0 -22q${-h / 2} ${f1(k)} ${-h} 0t${-h} 0l16 22l-16 22q${h / 2} ${f1(-k)} ${h} 0t${h} 0Z`);
+          set(txt, 'transform', `translate(${6 - h} 7)`);
         },
         trick: () => lp.go(1.2),
-        lang: () => (txt.textContent = words()),
+        lang: () => ((txt.textContent = words()), recut()),
         beak: r.beak, gulp: r.gulp,
       };
     },
