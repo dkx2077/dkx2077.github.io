@@ -81,7 +81,7 @@ export function createWorld(scene, hooks = {}) {
     view.w = Math.max(1, r.width);
     view.h = Math.max(1, r.height);
     let s = (view.h - view.hud) / 900;
-    const minW = view.w < 720 ? 800 : 1150;
+    const minW = narrow.matches ? 800 : 1150;
     if (view.w / s < minW) s = view.w / minW;
     view.base = s;
     const top0 = 1000 + view.hud / s - view.h / s;
@@ -116,10 +116,16 @@ export function createWorld(scene, hooks = {}) {
     const hudU = view.hud / s;
     let yb = 1000 + hudU;
     if (cam.follow) {
-      // keep the inspected rider centred in whatever part of the scene the card leaves free
-      const i = cam.follow, fr = freeRect();
-      const want = centre(i)[1] - (fr.t + fr.b) / 2 / s + view.vh;
-      yb = i.air || cam.zt > 1.02 ? want : Math.max(yb, want);
+      // Bring the inspected rider into the part of the scene the card leaves free, and move the view no further than
+      // that takes: its middle anywhere in the middle two fifths of that space will do. Centring it exactly would
+      // lift the whole road off the controls and, on a tall screen, leave half the picture bare sand. On a phone
+      // the card lies below and the space above it is hardly bigger than the rider: there the middle is the place.
+      const i = cam.follow, fr = freeRect(), b = i.def.box || [-i.def.w / 2, -i.def.h, i.def.w, i.def.h];
+      const cy = centre(i)[1], half = (b[3] * i.k * s) / 2, m = 14, H = fr.b - fr.t;
+      const rest = (cy - yb + view.vh) * s; // where its middle would be, in px from the top, with the view at rest
+      const lo = fr.t + m + half, hi = fr.b - m - half; // and where it has to be for all of it to show
+      const at = narrow.matches || hi - lo < half ? fr.t + H / 2 : clamp(clamp(rest, fr.t + H * 0.3, fr.t + H * 0.7), lo, hi);
+      yb = cy + view.vh - at / s;
     }
     cam.yb = dt ? lerp(cam.yb, yb, 1 - Math.exp(-dt * 5)) : yb;
     view.top = cam.yb - view.vh;
@@ -148,7 +154,7 @@ export function createWorld(scene, hooks = {}) {
   const fitZoom = (i) => {
     const fr = freeRect();
     const z = Math.min(((fr.r - fr.l) * 0.78) / (i.def.w * i.k * view.base), ((fr.b - fr.t) * 0.8) / (i.def.h * i.k * view.base));
-    return clamp(z, 1, (view.w < 720 ? 1.6 : 1.3) * clamp(0.92 / i.k, 1, 1.7));
+    return clamp(z, 1, (narrow.matches ? 1.6 : 1.3) * clamp(0.92 / i.k, 1, 1.7));
   };
 
   const toUnits = (cx, cy) => {
@@ -196,6 +202,7 @@ export function createWorld(scene, hooks = {}) {
   function label(i) {
     const name = i.def.name[state.lang] || i.def.name.en;
     i.root.setAttribute('aria-label', name + '. ' + (i.def.prompt[state.lang] || i.def.prompt.en));
+    i.root.setAttribute('aria-expanded', selected === i); // a rider is a button that opens its card
   }
 
   function remove(i) {
@@ -271,7 +278,13 @@ export function createWorld(scene, hooks = {}) {
     }
     const yy = i.y + (i.bobY || 0);
     set(i.root, 'transform', `translate(${f1(sx)} ${f1(yy)})`);
-    if (i.anno) set(i.anno, 'transform', `translate(${f1(sx)} ${f1(yy)})`);
+    if (i.anno) {
+      set(i.anno, 'transform', `translate(${f1(sx)} ${f1(yy)})`);
+      // The ruling stays whole at the edge of the screen: it slides along above its rider, by half its width at most,
+      // instead of being cut in two there.
+      const h = i.pillHalf, dx = clamp(clamp(0, 8 + h - sx, view.vw - 8 - h - sx), -h, h);
+      if (dx !== i.pillDx) (i.pillDx = dx), set(i.pill, 'transform', `translate(${f1(dx)} 0)`);
+    }
     if (!state.paused || !i.drawn) {
       if (i.gulp > 0) {
         i.gulp = Math.max(0, i.gulp - dt * 1.25);
@@ -391,6 +404,7 @@ export function createWorld(scene, hooks = {}) {
 
   function buildAnno(i) {
     i.anno?.remove();
+    i.anno = null;
     const d = i.def;
     if (!d.boxes) return;
     const g = (i.anno = G(L.anno, { display: i.vis ? 'inline' : 'none' }));
@@ -410,8 +424,11 @@ export function createWorld(scene, hooks = {}) {
     const pass = d.verdict.pass;
     const vt = d.verdict.short?.[lang] || (pass === true ? words.pass : pass === false ? words.fail : words.na) || '';
     const tw = [...vt].reduce((a, ch) => a + (ch.charCodeAt(0) > 255 ? 16 : 9.4), 0) + 20;
-    R(g, -tw / 2, top - 24, tw, 25, { fill: pass === true ? '#19865f' : pass === false ? '#d6392b' : '#55608a', rx: 12.5 });
-    T(g, 0, top - 6.5, vt, { class: 'anno-text anno-verdict', fill: '#fff', 'text-anchor': 'middle' });
+    const pill = (i.pill = G(g)); // on its own, so that it can slide (see the frame update)
+    i.pillHalf = tw / 2;
+    i.pillDx = 0;
+    R(pill, -tw / 2, top - 24, tw, 25, { fill: pass === true ? '#19865f' : pass === false ? '#d6392b' : '#55608a', rx: 12.5 });
+    T(pill, 0, top - 6.5, vt, { class: 'anno-text anno-verdict', fill: '#fff', 'text-anchor': 'middle' });
   }
 
   function setEval(on) {
@@ -424,9 +441,10 @@ export function createWorld(scene, hooks = {}) {
   /* ----------------------------------------------------------- selection */
 
   function select(i, o = {}) {
-    if (selected && selected !== i) selected.root.classList.remove('is-selected');
+    if (selected && selected !== i) selected.root.classList.remove('is-selected'), selected.root.setAttribute('aria-expanded', 'false');
     selected = i;
     i.root.classList.add('is-selected');
+    i.root.setAttribute('aria-expanded', 'true');
     scenery.clearView(i.def.lane);
     cam.follow = i;
     cam.vx = 0;
@@ -437,6 +455,7 @@ export function createWorld(scene, hooks = {}) {
   function deselect() {
     if (!selected) return;
     selected.root.classList.remove('is-selected');
+    selected.root.setAttribute('aria-expanded', 'false');
     scenery.clearView(null);
     selected = null;
     cam.follow = null;

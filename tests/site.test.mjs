@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, access } from 'node:fs/promises';
 import { SPECIMENS, remix } from '../assets/js/scene/specimens.js';
-import { paletteAt, moonUp, W } from '../assets/js/scene/scenery.js';
+import { paletteAt, contrast, moonUp, W } from '../assets/js/scene/scenery.js';
 import { ROAD_TOP, ROAD_BOTTOM, LANES, depth, HORIZON, WIND_MAX, cruise, sailOf } from '../assets/js/scene/world.js';
 import { STR } from '../assets/js/i18n.js';
 
@@ -101,8 +101,12 @@ test('the page references files that exist and keeps its landmarks', async () =>
   const local = [...html.matchAll(/(?:href|src)="(assets\/[^"]+)"/g)].map((m) => m[1]);
   assert.ok(local.length >= 4);
   for (const f of local) await access(new URL(f, root));
+  // the icon: the drawing for browsers that take SVG, a bitmap for those that do not, and one for a phone's home screen
+  for (const re of [/rel="icon" href="assets\/favicon\.svg"/, /rel="icon" href="assets\/favicon-48\.png" sizes="48x48"/, /rel="apple-touch-icon" href="assets\/apple-touch-icon\.png"/]) assert.match(html, re);
   for (const id of ['top', 'about', 'publications', 'awards', 'contact', 'appendix', 'generate', 'card', 'results']) assert.ok(html.includes(`id="${id}"`), `#${id}`);
   assert.equal((html.match(/<h1[\s>]/g) || []).length, 1);
+  // a rider is a button that opens its card: it says whether the card is open, and the card is read out when it opens
+  assert.match(html, /<p class="sr" id="say" role="status"><\/p>/);
   assert.match(html, /<section[^>]*id="appendix"[^>]*\shidden>/, 'the appendix is kept in the markup but hidden');
   assert.ok(!/href="#appendix"/.test(html), 'nothing links to the hidden appendix');
   assert.equal((html.match(/class="pub"/g) || []).length, 11, 'eleven publications');
@@ -272,4 +276,122 @@ test('the first screen fits a phone as a browser really shows it', async () => {
   assert.match(css.match(/\.conditions \{[^}]*\}/)[0], /color-scheme: light/);
   // the banner is cut to the length of its words
   assert.match(specimens, /getComputedTextLength\(\)/);
+});
+
+test('the words on the sky can be read at every hour', () => {
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const mix = (a, b, t) => '#' + hex(a).map((v, i) => Math.round(v + (hex(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
+  const grey = (c) => { const [r, g, b] = hex(c); return Math.max(r, g, b) > 110 && Math.min(r, g, b) < 190; }; // neither dark nor pale
+  for (let h = 0; h < 24; h += 0.05) {
+    const p = paletteAt(h), at = `${h.toFixed(2)}h`;
+    // at sunset and sunrise these colours used to be mixed half and half: a grey name on a half-lit sky (contrast 1.0)
+    assert.ok(!grey(p.title), `the name is neither dark nor pale at ${at}: ${p.title}`);
+    assert.ok(!grey(p.onSky), `the top bar is neither dark nor pale at ${at}: ${p.onSky}`);
+    assert.ok(contrast(p.title, mix(p.skyA, p.skyB, 0.75)) >= 2.8, `the name against the low sky at ${at}`);
+    assert.ok(contrast(p.onSky, mix(p.skyA, p.skyB, 0.15)) >= 3.5, `the top bar against the high sky at ${at}`);
+  }
+});
+
+test('paper, first paint, tablets and short phones', async () => {
+  const read = (f) => readFile(new URL('assets/' + f, root), 'utf8');
+  const [css, world, main, starry] = await Promise.all([read('css/main.css'), read('js/scene/world.js'), read('js/main.js'), read('js/starry/starry.js')]);
+  // on paper the name is printed and the ink is dark whatever the hour
+  const print = css.slice(css.indexOf('@media print'));
+  assert.ok(print.length > 200 && css.includes('@media print'));
+  assert.match(print, /html\[data-phase='night'\] \{[^}]*--text: #16204a;/);
+  assert.match(print, /\.scene > :not\(\.monument\) \{\s*display: none !important;/);
+  assert.match(print, /break-inside: avoid;/);
+  // the stylesheet puts the horizon where the script will, so that the name does not jump when the script starts
+  assert.match(css, /--horizon: max\(calc\(\(max\(100svh, 540px\) - var\(--hud0\)\) \* 0\.4111\), calc\(max\(100svh, 540px\) - var\(--hud0\) - var\(--road\)\)\);/);
+  assert.ok(Math.abs((HORIZON - 100) / 900 - 0.4111) < 1e-4, 'the sky is 370 of the 900 units kept above the controls');
+  assert.ok(Math.abs((1000 - HORIZON) / 1150 - 0.4609) < 1e-4 && Math.abs((1000 - HORIZON) / 800 - 0.6625) < 1e-4, '--road is the ground below the horizon, per unit of width');
+  assert.match(world, /const minW = narrow\.matches \? 800 : 1150;/);
+  assert.match(world, /let s = \(view\.h - view\.hud\) \/ 900;/);
+  // an inspected rider is moved no further than it takes to show it
+  assert.match(world, /clamp\(clamp\(rest, fr\.t \+ H \* 0\.3, fr\.t \+ H \* 0\.7\), lo, hi\)/);
+  // on the narrowest phones the prompt keeps to two lines: a touch smaller, without the $ before it
+  assert.match(css, /@media \(max-width: 340px\) \{[^@]*\.prompt \{\s*padding-left: 11px;\s*font-size: 13px;\s*\}\s*\.prompt-caret \{\s*display: none;/);
+  // between a phone and a laptop the prompt takes its own row instead of folding into three lines
+  assert.match(css, /@media \(min-width: 721px\) and \(max-width: 820px\) \{[^@]*\.prompt \{\s*flex: 1 0 100%;/);
+  // a card that would take most of a phone's screen: its checks share a line, each under a one-word name
+  assert.match(main, /card\.offsetHeight > scene\.clientHeight \* 0\.6\) scene\.classList\.add\('tight-card'\)/);
+  assert.match(css, /\.scene\.tight-card \.checks li \{\s*display: contents;/);
+  assert.match(main, /\[\['long', text\], \['short', short\]\]/);
+  for (const l of ['en', 'zh']) for (const k of ['thPel', 'thBike', 'thRide']) assert.ok(STR[l][k].length <= 8, `${l}.${k} is the one-word name of a check`);
+  // in the painting, the sky beside the letters of the name is sky too
+  assert.match(starry, /title\?\.glyphs\.some\(/);
+});
+
+test('words over the sky keep clear of clouds and of each other', async () => {
+  const read = (f) => readFile(new URL('assets/' + f, root), 'utf8');
+  const [css, main] = await Promise.all([read('css/main.css'), read('js/main.js')]);
+  // pale words carry a halo of the sky's own colour, so a cloud of nearly their colour cannot swallow them;
+  // dark words carry none (on a white cloud or the sun it would only smudge)
+  assert.match(css, /\.topbar \{[^}]*text-shadow: 0 0 3px var\(--halo, transparent\), 0 0 9px var\(--halo, transparent\);/);
+  for (let h = 0; h < 24; h += 0.25) {
+    const pal = paletteAt(h), pale = contrast(pal.onSky, '#000000') > contrast(pal.onSky, '#ffffff');
+    assert.equal(pal.halo, pale ? pal.skyA : 'transparent', `halo at ${h}`);
+  }
+  assert.match(css, /\.lang \{[^}]*text-shadow: none;/, 'the language button has its own ground');
+  // on a phone a message stands where the introduction is, and the introduction steps aside while it is up
+  assert.match(main, /scene\.classList\.add\('has-toast'\)/);
+  assert.match(main, /scene\.classList\.remove\('has-toast'\)/);
+  const phone = css.slice(css.indexOf('@media (max-width: 720px) {'));
+  assert.match(phone, /\.scene\.has-toast \.lede \{\s*opacity: 0;/);
+  // the marks on a card can be read: each at least 4.5:1 against the card
+  const shell = css.match(/--shell: (#[0-9a-f]{6});/)[1];
+  for (const k of ['y', 'n', 'h', 'q']) assert.ok(contrast(css.match(new RegExp(`\\.mk-${k} \\{ color: (#[0-9a-f]{6}); \\}`))[1], shell) >= 4.5, `.mk-${k}`);
+  // a ruling at the edge of the screen slides along above its rider instead of being cut in two
+  const w0 = await read('js/scene/world.js');
+  assert.match(w0, /dx = clamp\(clamp\(0, 8 \+ h - sx, view\.vw - 8 - h - sx\), -h, h\);/);
+  assert.match(w0, /const pill = \(i\.pill = G\(g\)\);/);
+  // for those who do not see a card open: the rider says its card is open, and the card's gist is read out
+  const world = await read('js/scene/world.js');
+  assert.match(world, /i\.root\.setAttribute\('aria-expanded', 'true'\);/);
+  assert.equal((world.match(/setAttribute\('aria-expanded', 'false'\)/g) || []).length, 2, 'closed again on deselect and when another is chosen');
+  assert.match(main, /\$\('say'\)\.textContent = lang === 'zh' \?/);
+  assert.match(main, /\$\('say'\)\.textContent = '';/);
+  // links inside the page glide; an address that names a section opens at that section without a glide from the top
+  assert.match(css, /html\.settled \{\s*scroll-behavior: smooth;/);
+  assert.ok(!/^html \{[^}]*scroll-behavior: smooth/m.test(css), 'not before the page has loaded');
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*html\.settled \{\s*scroll-behavior: auto;/);
+  assert.match(main, /addEventListener\('load', settle\)/);
+  // a message of two lines breaks near its middle, and never between a count and what it counts
+  assert.match(css, /\.toast \{[^}]*text-wrap: balance;/);
+  for (const l of ['en', 'zh']) assert.equal(STR[l].evalOn(21, 11, 5, 5).match(/\d /g)?.length, 3, `${l}: each count stays with its word`);
+});
+
+test('the first paint: dark at night, and the scripts fetched together', async () => {
+  const css = await readFile(new URL('assets/css/main.css', root), 'utf8');
+  // a line in the head decides day or night before anything is painted; it must agree with the palette, minute by minute
+  const m = html.match(/if \(h >= ([\d.]+) \|\| h < ([\d.]+)\) \(d\.dataset\.phase = 'night'\)/);
+  assert.ok(m, 'the line that sets the phase before the first paint');
+  assert.ok(html.indexOf(m[0]) < html.indexOf('rel="stylesheet"'), 'it runs before the stylesheet is applied');
+  for (let min = 0; min < 1440; min++) {
+    const h = Math.floor(min / 60) + (min % 60) / 60;
+    assert.equal(h >= +m[1] || h < +m[2], paletteAt(h).phase === 'night', `night or day at ${Math.floor(min / 60)}:${min % 60}`);
+  }
+  // and the night sky that is ready for it is the night palette
+  const night = css.match(/html\[data-phase='night'\] \.scene \{([^}]*)\}/)[1], pal = paletteAt(0);
+  for (const k of ['skyA', 'skyB', 'sea1', 'onSky', 'title']) assert.match(night, new RegExp(`--${k}: ${pal[k]};`), k);
+  assert.match(html, new RegExp(`\\.content = '${pal.skyA}'`), 'the browser bar takes the same sky');
+  // the name waits for its own typeface instead of standing in another and changing shape; ordinary text does not wait
+  const faces = [...css.matchAll(/@font-face \{([^}]*)\}/g)].map((x) => x[1]);
+  assert.equal(faces.length, 2);
+  assert.match(faces[0], /font-family: 'Archivo';[^]*font-display: swap;/);
+  assert.match(faces[1], /font-family: 'Archivo Name';[^]*font-display: block;/);
+  assert.equal(faces[0].match(/src: [^;]+;/)[0], faces[1].match(/src: [^;]+;/)[0], 'one file under two names');
+  assert.match(css, /\.monument \{[^}]*font-family: 'Archivo Name', var\(--sans\);/);
+  // every module main.js needs at the start is named in the head, so that none waits for another to be read first
+  const seen = new Set(), walk = async (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const src = await readFile(new URL(file, root), 'utf8');
+    for (const [, spec] of src.matchAll(/^import [^'"]*from '([^']+)';/gm)) await walk(new URL(spec, new URL(file, 'file:///')).pathname.slice(1));
+  };
+  await walk('assets/js/main.js');
+  seen.delete('assets/js/main.js');
+  const named = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)" \/>/g)].map((x) => x[1]);
+  assert.deepEqual([...named].sort(), [...seen].sort());
+  assert.ok(!named.some((f) => f.includes('starry')), 'the painted version is fetched only when the moon is pressed');
 });

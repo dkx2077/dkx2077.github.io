@@ -21,7 +21,8 @@ export const STR = {
     pelican: 'pelican', bicycle: 'bicycle', pass: 'PASS', fail: 'FAIL', na: 'N/A',
     gulp: 'gulp',
     generated: (n) => `Sample ${n} is on the road.`,
-    evalOn: (n, p, f, u) => `${n} submissions marked: ${p} pass, ${f} fail, ${u} need a human.`, evalOff: 'Evaluation off.',
+    // the non-breaking spaces keep each count on the same line as what it counts
+    evalOn: (n, p, f, u) => `${n} submissions marked: ${p}\u00a0pass, ${f}\u00a0fail, ${u}\u00a0need a\u00a0human.`, evalOff: 'Evaluation off.',
     fed: { 1: 'One fish delivered.', 5: 'Five fish. Word is getting around.', 10: 'Ten fish. You are now the most trusted provider on this road.', 25: 'Twenty-five fish. They do have a ride to finish.' },
     bells: (n) => (n ? `${n} bells.` : 'No bells in earshot.'),
     soundOn: 'Sound on.', soundOff: 'Sound off.',
@@ -66,7 +67,7 @@ export const STR = {
     pelican: '鹈鹕', bicycle: '自行车', pass: '通过', fail: '不通过', na: '不评分',
     gulp: '咕咚',
     generated: (n) => `样本 ${n} 已上路。`,
-    evalOn: (n, p, f, u) => `已评 ${n} 份答卷：${p} 份通过，${f} 份不通过，${u} 份需要人工复核。`, evalOff: '评测已关闭。',
+    evalOn: (n, p, f, u) => `已评 ${n} 份答卷：${p}\u00a0份通过，${f}\u00a0份不通过，${u}\u00a0份需要人工复核。`, evalOff: '评测已关闭。',
     fed: { 1: '已投喂一条鱼。', 5: '五条鱼了。消息正在传开。', 10: '十条鱼。你现在是这条路上最受信任的供应商。', 25: '二十五条了。它们还得接着骑车呢。' },
     bells: (n) => (n ? `${n} 个车铃响了。` : '附近没有车铃。'),
     soundOn: '声音已开。', soundOff: '声音已关。',

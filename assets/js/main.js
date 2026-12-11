@@ -71,8 +71,8 @@ function setHour(h) {
   document.documentElement.dataset.phase = pal.phase;
   themeMeta?.setAttribute('content', pal.skyA);
   $('c-time').value = h;
-  const hh = Math.floor(h) % 24, mm = Math.round((h % 1) * 60);
-  $('c-time-out').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  const min = Math.round(h * 60) % 1440; // whole minutes first: 12.995 hours is 13:00, not 12:60
+  $('c-time-out').textContent = `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 }
 const query = new URLSearchParams(location.search);
 if (query.has('hour')) followClock = false;
@@ -104,8 +104,9 @@ function toast(text) {
   const t = $('toast');
   t.textContent = text;
   t.classList.add('is-on');
+  scene.classList.add('has-toast'); // on a phone it stands where the introduction is, and the introduction steps aside (main.css)
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('is-on'), 2600);
+  toastTimer = setTimeout(() => (t.classList.remove('is-on'), scene.classList.remove('has-toast')), 2600);
 }
 
 let hintGone = false;
@@ -130,14 +131,20 @@ new ResizeObserver(measureHud).observe(hud);
 new ResizeObserver(measureHud).observe(card);
 narrow.addEventListener('change', measureHud);
 
-const li = (mark, text, why) => {
+// One line of the card's marking. It carries the check as a sentence and as one word: a short phone shows the word.
+const li = (mark, text, short, why) => {
   const n = document.createElement('li');
   const m = document.createElement('span');
   m.className = 'mk mk-' + mark;
   m.textContent = MARK[mark];
   m.setAttribute('aria-hidden', 'true');
   const t = document.createElement('span');
-  t.textContent = text;
+  for (const [cls, words] of [['long', text], ['short', short]]) {
+    const w = document.createElement('span');
+    w.className = cls;
+    w.textContent = words;
+    t.appendChild(w);
+  }
   const sr = document.createElement('span');
   sr.className = 'sr';
   sr.textContent = ': ' + { y: S.pass, n: S.fail, h: '½', q: '?' }[mark];
@@ -156,18 +163,21 @@ function showCard(i) {
   current = i;
   if (!i) {
     card.hidden = true;
-    scene.classList.remove('has-card');
+    scene.classList.remove('has-card', 'tight-card');
+    $('say').textContent = '';
     measureHud();
     return;
   }
   const d = i.def;
+  // focus stays on the rider, so the card is also read out: a screen reader would otherwise say nothing at all
+  $('say').textContent = lang === 'zh' ? `${d.name.zh}。${d.note.zh}${d.verdict.text.zh}` : `${d.name[lang]}. ${d.note[lang]} ${d.verdict.text[lang]}`;
   $('card-no').textContent = S.no(d.no, highest);
   $('card-name').textContent = d.name[lang];
   $('card-prompt').textContent = d.prompt[lang];
   $('card-note').textContent = d.note[lang];
-  const rows = [S.rowPelican, S.rowBicycle, S.rowRiding];
+  const rows = [S.rowPelican, S.rowBicycle, S.rowRiding], short = [S.thPel, S.thBike, S.thRide];
   const firstOdd = d.checks.findIndex((c) => c !== 'y');
-  $('card-checks').replaceChildren(...d.checks.map((c, n) => li(c, rows[n], n === firstOdd && d.why ? d.why[lang] : null)));
+  $('card-checks').replaceChildren(...d.checks.map((c, n) => li(c, rows[n], short[n], n === firstOdd && d.why ? d.why[lang] : null)));
   const v = $('card-verdict');
   v.textContent = d.verdict.text[lang];
   v.className = 'card-verdict ' + (d.verdict.pass === true ? 'is-pass' : d.verdict.pass === false ? 'is-fail' : 'is-na');
@@ -180,6 +190,10 @@ function showCard(i) {
   }
   card.hidden = false;
   scene.classList.add('has-card');
+  // On a phone the card lies under the rider it describes. If it would take more than three fifths of the screen it
+  // folds its three checks into one line (main.css, .tight-card), which leaves the rider fifty pixels more.
+  scene.classList.remove('tight-card');
+  if (narrow.matches && card.offsetHeight > scene.clientHeight * 0.6) scene.classList.add('tight-card');
   cond.hidden = true;
   $('t-cond').setAttribute('aria-expanded', 'false');
   dropHint();
@@ -408,6 +422,11 @@ setLang(lang);
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) setPaused(true);
 measureHud();
 world.start();
+// Links inside the page glide (main.css, html.settled). The browser's own first jump, to a section named in the
+// address, should not: the class arrives after that jump has been made.
+const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add('settled')));
+if (document.readyState === 'complete') settle();
+else addEventListener('load', settle);
 if (query.has('starry')) requestAnimationFrame(() => requestAnimationFrame(openStarry)); // for testing: opens the painted version once the moon is up
 window.pelicans = world; // for the curious: open the console
 Object.defineProperty(world, 'starry', { get: () => starry });
