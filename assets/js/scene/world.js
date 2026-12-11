@@ -278,7 +278,13 @@ export function createWorld(scene, hooks = {}) {
     }
     const yy = i.y + (i.bobY || 0);
     set(i.root, 'transform', `translate(${f1(sx)} ${f1(yy)})`);
-    if (i.anno) set(i.anno, 'transform', `translate(${f1(sx)} ${f1(yy)})`);
+    if (i.anno) {
+      set(i.anno, 'transform', `translate(${f1(sx)} ${f1(yy)})`);
+      // The ruling stays whole at the edge of the screen: it slides along above its rider, by half its width at most,
+      // instead of being cut in two there.
+      const h = i.pillHalf, dx = clamp(clamp(0, 8 + h - sx, view.vw - 8 - h - sx), -h, h);
+      if (dx !== i.pillDx) (i.pillDx = dx), set(i.pill, 'transform', `translate(${f1(dx)} 0)`);
+    }
     if (!state.paused || !i.drawn) {
       if (i.gulp > 0) {
         i.gulp = Math.max(0, i.gulp - dt * 1.25);
@@ -398,6 +404,7 @@ export function createWorld(scene, hooks = {}) {
 
   function buildAnno(i) {
     i.anno?.remove();
+    i.anno = null;
     const d = i.def;
     if (!d.boxes) return;
     const g = (i.anno = G(L.anno, { display: i.vis ? 'inline' : 'none' }));
@@ -417,8 +424,11 @@ export function createWorld(scene, hooks = {}) {
     const pass = d.verdict.pass;
     const vt = d.verdict.short?.[lang] || (pass === true ? words.pass : pass === false ? words.fail : words.na) || '';
     const tw = [...vt].reduce((a, ch) => a + (ch.charCodeAt(0) > 255 ? 16 : 9.4), 0) + 20;
-    R(g, -tw / 2, top - 24, tw, 25, { fill: pass === true ? '#19865f' : pass === false ? '#d6392b' : '#55608a', rx: 12.5 });
-    T(g, 0, top - 6.5, vt, { class: 'anno-text anno-verdict', fill: '#fff', 'text-anchor': 'middle' });
+    const pill = (i.pill = G(g)); // on its own, so that it can slide (see the frame update)
+    i.pillHalf = tw / 2;
+    i.pillDx = 0;
+    R(pill, -tw / 2, top - 24, tw, 25, { fill: pass === true ? '#19865f' : pass === false ? '#d6392b' : '#55608a', rx: 12.5 });
+    T(pill, 0, top - 6.5, vt, { class: 'anno-text anno-verdict', fill: '#fff', 'text-anchor': 'middle' });
   }
 
   function setEval(on) {

@@ -341,6 +341,10 @@ test('words over the sky keep clear of clouds and of each other', async () => {
   // the marks on a card can be read: each at least 4.5:1 against the card
   const shell = css.match(/--shell: (#[0-9a-f]{6});/)[1];
   for (const k of ['y', 'n', 'h', 'q']) assert.ok(contrast(css.match(new RegExp(`\\.mk-${k} \\{ color: (#[0-9a-f]{6}); \\}`))[1], shell) >= 4.5, `.mk-${k}`);
+  // a ruling at the edge of the screen slides along above its rider instead of being cut in two
+  const w0 = await read('js/scene/world.js');
+  assert.match(w0, /dx = clamp\(clamp\(0, 8 \+ h - sx, view\.vw - 8 - h - sx\), -h, h\);/);
+  assert.match(w0, /const pill = \(i\.pill = G\(g\)\);/);
   // for those who do not see a card open: the rider says its card is open, and the card's gist is read out
   const world = await read('js/scene/world.js');
   assert.match(world, /i\.root\.setAttribute\('aria-expanded', 'true'\);/);
