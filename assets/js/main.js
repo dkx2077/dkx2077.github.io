@@ -104,8 +104,9 @@ function toast(text) {
   const t = $('toast');
   t.textContent = text;
   t.classList.add('is-on');
+  scene.classList.add('has-toast'); // on a phone it stands where the introduction is, and the introduction steps aside (main.css)
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('is-on'), 2600);
+  toastTimer = setTimeout(() => (t.classList.remove('is-on'), scene.classList.remove('has-toast')), 2600);
 }
 
 let hintGone = false;

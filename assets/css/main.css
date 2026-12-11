@@ -282,6 +282,9 @@ a:hover {
   gap: 24px;
   padding: 20px var(--pad) 0;
   color: var(--onSky);
+  /* a little of the sky's own colour around each letter: unseen on the sky, it keeps the words readable when a cloud
+     of nearly their colour drifts behind them (pale words, peach cloud, at dusk) */
+  text-shadow: 0 0 3px var(--skyA), 0 0 9px var(--skyA);
   pointer-events: none;
   transition: color 0.6s;
 }
@@ -323,6 +326,7 @@ a:hover {
   min-height: 36px;
   flex: none;
   white-space: nowrap;
+  text-shadow: none;
   cursor: pointer;
 }
 
@@ -627,9 +631,10 @@ a:hover {
   font-weight: 900;
   font-size: 16px;
 }
-.mk-y { color: #19865f; }
+/* each at least 4.5:1 against the card */
+.mk-y { color: #177f5a; }
 .mk-n { color: #d6392b; }
-.mk-h { color: #b06a00; }
+.mk-h { color: #a26100; }
 .mk-q { color: #4d5a88; }
 .card-verdict {
   margin: 0 0 14px;
@@ -687,7 +692,7 @@ a:hover {
   pointer-events: none;
   transition: opacity 0.25s, transform 0.25s;
   text-align: center;
-  text-wrap: pretty;
+  text-wrap: balance; /* a message of two lines breaks near its middle, not one word from its end */
 }
 .toast.is-on {
   opacity: 1;
@@ -1226,9 +1231,16 @@ html[data-phase='night'] .results .mk-q { color: #a3b0de; }
   .awards li {
     grid-template-columns: 1fr;
   }
-  /* straight under the links, over the introduction: for a moment it hides a sentence already read, not the name */
+  /* straight under the links, where the introduction is: for a moment it takes the place of a sentence already
+     read, not of the name. The sentence steps aside while it is up, so no half-covered line shows around it. */
   .toast {
     top: 56px;
+  }
+  .lede {
+    transition: opacity 0.2s;
+  }
+  .scene.has-toast .lede {
+    opacity: 0;
   }
   .scene.no-lede .toast {
     top: 8px; /* no introduction to cover: it covers the links instead */
@@ -1323,6 +1335,7 @@ html[data-phase='night'] .results .mk-q { color: #a3b0de; }
   }
   .monument {
     position: static;
+    visibility: visible !important; /* even if the painted version was open, which hides the drawn name */
     transform: none !important;
     opacity: 1 !important;
     font-size: 40pt;

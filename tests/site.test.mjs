@@ -101,6 +101,8 @@ test('the page references files that exist and keeps its landmarks', async () =>
   const local = [...html.matchAll(/(?:href|src)="(assets\/[^"]+)"/g)].map((m) => m[1]);
   assert.ok(local.length >= 4);
   for (const f of local) await access(new URL(f, root));
+  // the icon: the drawing for browsers that take SVG, a bitmap for those that do not, and one for a phone's home screen
+  for (const re of [/rel="icon" href="assets\/favicon\.svg"/, /rel="icon" href="assets\/favicon-48\.png" sizes="48x48"/, /rel="apple-touch-icon" href="assets\/apple-touch-icon\.png"/]) assert.match(html, re);
   for (const id of ['top', 'about', 'publications', 'awards', 'contact', 'appendix', 'generate', 'card', 'results']) assert.ok(html.includes(`id="${id}"`), `#${id}`);
   assert.equal((html.match(/<h1[\s>]/g) || []).length, 1);
   assert.match(html, /<section[^>]*id="appendix"[^>]*\shidden>/, 'the appendix is kept in the markup but hidden');
@@ -314,4 +316,23 @@ test('paper, first paint, tablets and short phones', async () => {
   for (const l of ['en', 'zh']) for (const k of ['thPel', 'thBike', 'thRide']) assert.ok(STR[l][k].length <= 8, `${l}.${k} is the one-word name of a check`);
   // in the painting, the sky beside the letters of the name is sky too
   assert.match(starry, /title\?\.glyphs\.some\(/);
+});
+
+test('words over the sky keep clear of clouds and of each other', async () => {
+  const read = (f) => readFile(new URL('assets/' + f, root), 'utf8');
+  const [css, main] = await Promise.all([read('css/main.css'), read('js/main.js')]);
+  // a halo of the sky's own colour: a cloud of nearly the words' colour cannot swallow them
+  assert.match(css, /\.topbar \{[^}]*text-shadow: 0 0 3px var\(--skyA\), 0 0 9px var\(--skyA\);/);
+  assert.match(css, /\.lang \{[^}]*text-shadow: none;/, 'the language button has its own ground');
+  // on a phone a message stands where the introduction is, and the introduction steps aside while it is up
+  assert.match(main, /scene\.classList\.add\('has-toast'\)/);
+  assert.match(main, /scene\.classList\.remove\('has-toast'\)/);
+  const phone = css.slice(css.indexOf('@media (max-width: 720px) {'));
+  assert.match(phone, /\.scene\.has-toast \.lede \{\s*opacity: 0;/);
+  // the marks on a card can be read: each at least 4.5:1 against the card
+  const shell = css.match(/--shell: (#[0-9a-f]{6});/)[1];
+  for (const k of ['y', 'n', 'h', 'q']) assert.ok(contrast(css.match(new RegExp(`\\.mk-${k} \\{ color: (#[0-9a-f]{6}); \\}`))[1], shell) >= 4.5, `.mk-${k}`);
+  // a message of two lines breaks near its middle, and never between a count and what it counts
+  assert.match(css, /\.toast \{[^}]*text-wrap: balance;/);
+  for (const l of ['en', 'zh']) assert.equal(STR[l].evalOn(21, 11, 5, 5).match(/\d /g)?.length, 3, `${l}: each count stays with its word`);
 });
