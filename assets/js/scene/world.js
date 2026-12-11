@@ -84,7 +84,6 @@ export function createWorld(scene, hooks = {}) {
     const minW = narrow.matches ? 800 : 1150;
     if (view.w / s < minW) s = view.w / minW;
     view.base = s;
-    scene.classList.toggle('is-short', narrow.matches && view.h < 620); // the card makes itself smaller (main.css)
     const top0 = 1000 + view.hud / s - view.h / s;
     const bar = scene.querySelector('.topbar');
     fitName(bar, (HORIZON - top0) * s);

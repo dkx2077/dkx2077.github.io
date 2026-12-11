@@ -313,9 +313,6 @@ a:hover {
   padding: 8px 0;
   border-bottom: 2.5px solid transparent;
 }
-.nav a:hover {
-  border-bottom-color: currentColor;
-}
 .lang {
   font: 700 15px var(--sans);
   color: var(--ink);
@@ -327,9 +324,6 @@ a:hover {
   flex: none;
   white-space: nowrap;
   cursor: pointer;
-}
-.lang:hover {
-  background: var(--sunny);
 }
 
 .hud {
@@ -361,7 +355,23 @@ a:hover {
   cursor: pointer;
   transition: transform 0.08s, box-shadow 0.08s;
 }
+/* Only where there is a pointer that hovers: on a touch screen a hover colour stays behind after the tap. */
 @media (hover: hover) {
+  .nav a:hover {
+    border-bottom-color: currentColor;
+  }
+  .lang:hover {
+    background: var(--sunny);
+  }
+  .mini:hover {
+    background: var(--sunny);
+  }
+  .card-close:hover {
+    background: #ffe9a0;
+  }
+  .show:hover {
+    background: var(--mark);
+  }
   .prompt:hover .prompt-run {
     background: var(--tomato);
   }
@@ -521,9 +531,6 @@ a:hover {
   margin-bottom: 8px;
   cursor: pointer;
 }
-.mini:hover {
-  background: var(--sunny);
-}
 
 .card {
   position: absolute;
@@ -565,9 +572,6 @@ a:hover {
   border-radius: 50%;
   cursor: pointer;
 }
-.card-close:hover {
-  background: #ffe9a0;
-}
 .card-name {
   margin: 2px 0 8px;
   font-size: 27px;
@@ -578,6 +582,7 @@ a:hover {
 }
 .card-prompt {
   margin: 0 0 10px;
+  padding-right: 8px; /* room for the padding of the chip at the end of a full line, which would stick out of the card's text column */
 }
 .card-prompt code {
   display: inline;
@@ -1039,9 +1044,6 @@ html[data-phase='night'] .results .mk-q { color: #a3b0de; }
   cursor: pointer;
   white-space: nowrap;
 }
-.show:hover {
-  background: var(--mark);
-}
 
 .foot {
   display: flex;
@@ -1231,31 +1233,39 @@ html[data-phase='night'] .results .mk-q { color: #a3b0de; }
   .scene.no-lede .toast {
     top: 8px; /* no introduction to cover: it covers the links instead */
   }
-  /* A short screen (world.js sets .is-short): the three checks share one line under short names, and the reason for
-     an odd mark goes below them. That is fifty pixels more for the rider being inspected. */
-  .scene.is-short .checks {
+  /* A card that would take most of the screen (main.js sets .tight-card): the three checks share one line under
+     one-word names, and the reason for an odd mark goes below them. That is fifty pixels more for the rider. */
+  .scene.tight-card .card-name {
+    font-size: 20px; /* the longest names then keep to one line */
+  }
+  .scene.tight-card .act {
+    min-height: 40px;
+    padding: 0 11px;
+    font-size: 14px; /* and three buttons to two rows */
+  }
+  .scene.tight-card .checks {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 0 6px;
   }
-  .scene.is-short .checks li {
+  .scene.tight-card .checks li {
     display: contents;
   }
-  .scene.is-short .checks .mk {
+  .scene.tight-card .checks .mk {
     width: auto;
   }
-  .scene.is-short .checks .mk ~ span:not(.why) {
+  .scene.tight-card .checks .mk ~ span:not(.why) {
     margin-right: 10px;
   }
-  .scene.is-short .checks .why {
+  .scene.tight-card .checks .why {
     order: 1;
     flex-basis: 100%;
   }
-  .scene.is-short .checks .long {
+  .scene.tight-card .checks .long {
     display: none;
   }
-  .scene.is-short .checks .short {
+  .scene.tight-card .checks .short {
     display: inline;
   }
 }

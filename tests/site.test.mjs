@@ -307,9 +307,9 @@ test('paper, first paint, tablets and short phones', async () => {
   assert.match(world, /clamp\(clamp\(rest, fr\.t \+ H \* 0\.3, fr\.t \+ H \* 0\.7\), lo, hi\)/);
   // between a phone and a laptop the prompt takes its own row instead of folding into three lines
   assert.match(css, /@media \(min-width: 721px\) and \(max-width: 820px\) \{[^@]*\.prompt \{\s*flex: 1 0 100%;/);
-  // a short phone: the card's checks share a line, each under a one-word name
-  assert.match(world, /classList\.toggle\('is-short'/);
-  assert.match(css, /\.scene\.is-short \.checks li \{\s*display: contents;/);
+  // a card that would take most of a phone's screen: its checks share a line, each under a one-word name
+  assert.match(main, /card\.offsetHeight > scene\.clientHeight \* 0\.6\) scene\.classList\.add\('tight-card'\)/);
+  assert.match(css, /\.scene\.tight-card \.checks li \{\s*display: contents;/);
   assert.match(main, /\[\['long', text\], \['short', short\]\]/);
   for (const l of ['en', 'zh']) for (const k of ['thPel', 'thBike', 'thRide']) assert.ok(STR[l][k].length <= 8, `${l}.${k} is the one-word name of a check`);
   // in the painting, the sky beside the letters of the name is sky too

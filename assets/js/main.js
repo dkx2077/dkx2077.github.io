@@ -162,7 +162,7 @@ function showCard(i) {
   current = i;
   if (!i) {
     card.hidden = true;
-    scene.classList.remove('has-card');
+    scene.classList.remove('has-card', 'tight-card');
     measureHud();
     return;
   }
@@ -186,6 +186,10 @@ function showCard(i) {
   }
   card.hidden = false;
   scene.classList.add('has-card');
+  // On a phone the card lies under the rider it describes. If it would take more than three fifths of the screen it
+  // folds its three checks into one line (main.css, .tight-card), which leaves the rider fifty pixels more.
+  scene.classList.remove('tight-card');
+  if (narrow.matches && card.offsetHeight > scene.clientHeight * 0.6) scene.classList.add('tight-card');
   cond.hidden = true;
   $('t-cond').setAttribute('aria-expanded', 'false');
   dropHint();
