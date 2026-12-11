@@ -130,14 +130,20 @@ new ResizeObserver(measureHud).observe(hud);
 new ResizeObserver(measureHud).observe(card);
 narrow.addEventListener('change', measureHud);
 
-const li = (mark, text, why) => {
+// One line of the card's marking. It carries the check as a sentence and as one word: a short phone shows the word.
+const li = (mark, text, short, why) => {
   const n = document.createElement('li');
   const m = document.createElement('span');
   m.className = 'mk mk-' + mark;
   m.textContent = MARK[mark];
   m.setAttribute('aria-hidden', 'true');
   const t = document.createElement('span');
-  t.textContent = text;
+  for (const [cls, words] of [['long', text], ['short', short]]) {
+    const w = document.createElement('span');
+    w.className = cls;
+    w.textContent = words;
+    t.appendChild(w);
+  }
   const sr = document.createElement('span');
   sr.className = 'sr';
   sr.textContent = ': ' + { y: S.pass, n: S.fail, h: '½', q: '?' }[mark];
@@ -165,9 +171,9 @@ function showCard(i) {
   $('card-name').textContent = d.name[lang];
   $('card-prompt').textContent = d.prompt[lang];
   $('card-note').textContent = d.note[lang];
-  const rows = [S.rowPelican, S.rowBicycle, S.rowRiding];
+  const rows = [S.rowPelican, S.rowBicycle, S.rowRiding], short = [S.thPel, S.thBike, S.thRide];
   const firstOdd = d.checks.findIndex((c) => c !== 'y');
-  $('card-checks').replaceChildren(...d.checks.map((c, n) => li(c, rows[n], n === firstOdd && d.why ? d.why[lang] : null)));
+  $('card-checks').replaceChildren(...d.checks.map((c, n) => li(c, rows[n], short[n], n === firstOdd && d.why ? d.why[lang] : null)));
   const v = $('card-verdict');
   v.textContent = d.verdict.text[lang];
   v.className = 'card-verdict ' + (d.verdict.pass === true ? 'is-pass' : d.verdict.pass === false ? 'is-fail' : 'is-na');

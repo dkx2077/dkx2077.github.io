@@ -81,9 +81,10 @@ export function createWorld(scene, hooks = {}) {
     view.w = Math.max(1, r.width);
     view.h = Math.max(1, r.height);
     let s = (view.h - view.hud) / 900;
-    const minW = view.w < 720 ? 800 : 1150;
+    const minW = narrow.matches ? 800 : 1150;
     if (view.w / s < minW) s = view.w / minW;
     view.base = s;
+    scene.classList.toggle('is-short', narrow.matches && view.h < 620); // the card makes itself smaller (main.css)
     const top0 = 1000 + view.hud / s - view.h / s;
     const bar = scene.querySelector('.topbar');
     fitName(bar, (HORIZON - top0) * s);
@@ -116,10 +117,16 @@ export function createWorld(scene, hooks = {}) {
     const hudU = view.hud / s;
     let yb = 1000 + hudU;
     if (cam.follow) {
-      // keep the inspected rider centred in whatever part of the scene the card leaves free
-      const i = cam.follow, fr = freeRect();
-      const want = centre(i)[1] - (fr.t + fr.b) / 2 / s + view.vh;
-      yb = i.air || cam.zt > 1.02 ? want : Math.max(yb, want);
+      // Bring the inspected rider into the part of the scene the card leaves free, and move the view no further than
+      // that takes: its middle anywhere in the middle two fifths of that space will do. Centring it exactly would
+      // lift the whole road off the controls and, on a tall screen, leave half the picture bare sand. On a phone
+      // the card lies below and the space above it is hardly bigger than the rider: there the middle is the place.
+      const i = cam.follow, fr = freeRect(), b = i.def.box || [-i.def.w / 2, -i.def.h, i.def.w, i.def.h];
+      const cy = centre(i)[1], half = (b[3] * i.k * s) / 2, m = 14, H = fr.b - fr.t;
+      const rest = (cy - yb + view.vh) * s; // where its middle would be, in px from the top, with the view at rest
+      const lo = fr.t + m + half, hi = fr.b - m - half; // and where it has to be for all of it to show
+      const at = narrow.matches || hi - lo < half ? fr.t + H / 2 : clamp(clamp(rest, fr.t + H * 0.3, fr.t + H * 0.7), lo, hi);
+      yb = cy + view.vh - at / s;
     }
     cam.yb = dt ? lerp(cam.yb, yb, 1 - Math.exp(-dt * 5)) : yb;
     view.top = cam.yb - view.vh;
@@ -148,7 +155,7 @@ export function createWorld(scene, hooks = {}) {
   const fitZoom = (i) => {
     const fr = freeRect();
     const z = Math.min(((fr.r - fr.l) * 0.78) / (i.def.w * i.k * view.base), ((fr.b - fr.t) * 0.8) / (i.def.h * i.k * view.base));
-    return clamp(z, 1, (view.w < 720 ? 1.6 : 1.3) * clamp(0.92 / i.k, 1, 1.7));
+    return clamp(z, 1, (narrow.matches ? 1.6 : 1.3) * clamp(0.92 / i.k, 1, 1.7));
   };
 
   const toUnits = (cx, cy) => {

@@ -21,7 +21,8 @@ export const STR = {
     pelican: 'pelican', bicycle: 'bicycle', pass: 'PASS', fail: 'FAIL', na: 'N/A',
     gulp: 'gulp',
     generated: (n) => `Sample ${n} is on the road.`,
-    evalOn: (n, p, f, u) => `${n} submissions marked: ${p} pass, ${f} fail, ${u} need a human.`, evalOff: 'Evaluation off.',
+    // the non-breaking spaces keep each count on the same line as what it counts
+    evalOn: (n, p, f, u) => `${n} submissions marked: ${p}\u00a0pass, ${f}\u00a0fail, ${u}\u00a0need a\u00a0human.`, evalOff: 'Evaluation off.',
     fed: { 1: 'One fish delivered.', 5: 'Five fish. Word is getting around.', 10: 'Ten fish. You are now the most trusted provider on this road.', 25: 'Twenty-five fish. They do have a ride to finish.' },
     bells: (n) => (n ? `${n} bells.` : 'No bells in earshot.'),
     soundOn: 'Sound on.', soundOff: 'Sound off.',

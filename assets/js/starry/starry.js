@@ -452,7 +452,8 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
       for (let n = 0; n < node.data.length; n++) {
         range.setStart(node, n);
         range.setEnd(node, n + 1);
-        glyphs.push({ ch: node.data[n].toUpperCase(), x: range.getBoundingClientRect().left - base.left, top: box.top - base.top, h: box.height });
+        const r = range.getBoundingClientRect();
+        glyphs.push({ ch: node.data[n].toUpperCase(), x: r.left - base.left, w: r.width, top: box.top - base.top, h: box.height });
       }
     }
     if (!glyphs.length) return null;
@@ -478,7 +479,7 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
     tmp.width = mask.width;
     tmp.height = mask.height;
     const p = cloud(clamp(Math.ceil((W * (y1 - y0)) / (bw * bw * 2.4 * 0.5)), 200, 4000));
-    const made = { mask, tmp, tc: tmp.getContext('2d'), glyphs, font, oy, bh, u0: top + (y0 - 4) / s, u1: top + (y1 + 4) / s, p };
+    const made = { mask, tmp, tc: tmp.getContext('2d'), glyphs, font, cap, oy, bh, u0: top + (y0 - 4) / s, u1: top + (y1 + 4) / s, p };
     for (let i = 0; i < p.n; i++) spawn(p, i, made.u0, made.u1, true);
     return made;
   }
@@ -1198,9 +1199,12 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
     }
   }
 
-  // A tap on the sky adds a star; anywhere else it is the scene's to deal with.
+  // A tap on the sky adds a star; anywhere else it is the scene's to deal with. On a phone the name fills most of
+  // the sky, so the sky beside its letters counts as sky too: only a tap on a letter itself is left to the scene.
   function tapSky(ux, uy) {
-    if (uy > Math.min(HORIZON - 30, title ? title.u0 : HORIZON)) return false;
+    if (uy > HORIZON - 30) return false;
+    const px = ux * s, py = Y(uy);
+    if (title?.glyphs.some((g) => px > g.x - 3 && px < g.x + g.w + 3 && py > g.y - title.cap - 3 && py < g.y + 3)) return false;
     if (added.length >= 7) added.shift();
     added.push({ x: ux, y: uy, R: (16 + Math.random() * 12) / view.base, tw: 0.6 + Math.random(), born: t });
     return true;

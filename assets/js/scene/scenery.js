@@ -17,7 +17,8 @@ const PALETTES = {
   blue: ['#141f5c', '#7460a8', '#27398a', '#2c4196', '#3249a2', '#b9b6ec', '#857fb4', '#8f6da0', '#72568a', '#ded8f6', '#2c6a70', '#242a56', '#b4b7e0', '#8686ba', '#776fa6', '#645c94', '#1c2a70', '#8f7bb8', '#fbe8d8', '#f3eeff', '#ffb07a'],
   dawn: ['#86b5e6', '#ffd7c2', '#6d9bcf', '#5c8cc6', '#4f7fbd', '#ffffff', '#f3d7b3', '#e6a58a', '#c98a72', '#fff7ef', '#5fae8e', '#4b4a72', '#f7efe6', '#d9c7c0', '#efcfae', '#dcb48f', '#7f9fd0', '#fff1ea', '#2b2a6b', '#1b2452', '#ffb07a'],
   day: ['#8fd6f0', '#e3f6f0', '#37b3c4', '#259fba', '#188cad', '#ffffff', '#f7e3b5', '#eaa67c', '#cf8a62', '#ffffff', '#4fb886', '#3d4466', '#f7f3e8', '#d7dbe6', '#f3d9a4', '#e3c184', '#6fc0cf', '#ffffff', '#16204a', '#16204a', '#ffd84a'],
-  dusk: ['#4d4599', '#ff9f6e', '#8a66a8', '#76589f', '#634b96', '#ffd9c2', '#e0a98a', '#c9796a', '#a85f55', '#ffe3d0', '#3f8a7a', '#35325c', '#e9d6d0', '#b79ba6', '#cf9a80', '#b98068', '#5b4a94', '#ffb59a', '#ffe7d0', '#fff3ea', '#ff6a4a'],
+  // at dusk the low sky is still bright, so the name stays a dark shape against it; the top bar is already on dark sky
+  dusk: ['#4d4599', '#ff9f6e', '#8a66a8', '#76589f', '#634b96', '#ffd9c2', '#e0a98a', '#c9796a', '#a85f55', '#ffe3d0', '#3f8a7a', '#35325c', '#e9d6d0', '#b79ba6', '#cf9a80', '#b98068', '#5b4a94', '#ffb59a', '#16204a', '#fff3ea', '#ff6a4a'],
 };
 const EXTRA = { night: [0.3, 1, 1], blue: [0.16, 0.9, 0.55], dawn: [0.05, 0.25, 0], day: [0, 0, 0], dusk: [0.1, 0.7, 0.25] }; // veil, lights, stars
 const STOPS = [[0, 'night'], [4.3, 'night'], [5.4, 'blue'], [6.6, 'dawn'], [8.6, 'day'], [16.2, 'day'], [18.3, 'dusk'], [19.4, 'blue'], [20.5, 'night'], [24, 'night']];
@@ -28,6 +29,21 @@ const mix = (a, b, t) => {
   return '#' + x.map((v, i) => Math.round(lerp(v, y[i], t)).toString(16).padStart(2, '0')).join('');
 };
 
+// How readable one colour is on another (the WCAG contrast ratio, from 1 to 21).
+const lum = (h) => {
+  const [r, g, b] = hex(h).map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+export const contrast = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+
+// The words that stand on the sky are dark by day and pale by night. Mixed half and half they would be grey on a
+// half-lit sky, which nobody can read, so between a dark colour and a pale one there is nothing in between: they keep
+// whichever of the two reads better against the sky behind them, and the stylesheet fades the change-over.
+// For each: how far down the sky it stands (the name low, the top bar high), and how much a pale colour is preferred
+// to a dark one of the same contrast. Dark letters on a dim sky read worse than the ratio says, and the name is big
+// enough to glow at a contrast that would be too little for small print.
+const WORDS = { title: [0.75, 1.5], onSky: [0.15, 1] };
+
 export function paletteAt(hour) {
   const h = mod(hour, 24);
   let n = 0;
@@ -36,6 +52,13 @@ export function paletteAt(hour) {
   const t = clamp((h - h0) / (h1 - h0), 0, 1);
   const out = {};
   KEYS.forEach((k, i) => (out[k] = mix(PALETTES[a][i], PALETTES[b][i], t)));
+  for (const k in WORDS) {
+    const i = KEYS.indexOf(k), ca = PALETTES[a][i], cb = PALETTES[b][i];
+    if (Math.abs(lum(ca) - lum(cb)) < 0.3) continue; // two pale colours, or two dark ones: those may blend
+    const [down, glow] = WORDS[k], sky = mix(out.skyA, out.skyB, down);
+    const score = (c) => contrast(c, sky) * (lum(c) > 0.5 ? glow : 1);
+    out[k] = score(ca) >= score(cb) ? ca : cb;
+  }
   out.veil = lerp(EXTRA[a][0], EXTRA[b][0], t);
   out.lights = lerp(EXTRA[a][1], EXTRA[b][1], t);
   out.stars = lerp(EXTRA[a][2], EXTRA[b][2], t);

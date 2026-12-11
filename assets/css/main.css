@@ -113,6 +113,16 @@ a:hover {
   user-select: none;
   -webkit-user-select: none;
 }
+/* Where the horizon comes to rest is worked out by world.js (layout) once it has measured the scene. The same sum is
+   done here, so that the name and the sea are already in place on the first paint and do not jump when the script
+   starts: the world keeps 900 units of height above the controls (370 of them sky), unless the width is the tighter fit. */
+@supports (height: 100svh) {
+  .scene {
+    --hud0: 82px; /* the controls and the gap above them */
+    --road: 46.09vw; /* 530 units of beach and road, at 1150 units to the width */
+    --horizon: max(calc((max(100svh, 540px) - var(--hud0)) * 0.4111), calc(max(100svh, 540px) - var(--hud0) - var(--road)));
+  }
+}
 .sky-svg,
 .world-svg {
   position: absolute;
@@ -158,6 +168,7 @@ a:hover {
   color: var(--title);
   pointer-events: none;
   will-change: transform;
+  transition: color 0.6s; /* at dusk and dawn it changes from dark to pale in one step (see scenery.js) */
 }
 
 /* scenery paint, driven by the clock */
@@ -604,6 +615,9 @@ a:hover {
   font-size: 14px;
   color: #4d5a88;
 }
+.checks .short {
+  display: none; /* each check also has a one-word name, for a screen too short for the sentence */
+}
 .mk {
   font-weight: 900;
   font-size: 16px;
@@ -797,6 +811,12 @@ html:not(.js) .lang,
 html:not(.js) .table-wrap {
   display: none;
 }
+/* until the script has measured the scene (and for good without it), a short phone goes without the introduction */
+@media (max-width: 720px) and (max-height: 610px) {
+  html:not(.js) .lede {
+    display: none;
+  }
+}
 
 /* ---------------------------------------------------------------- content */
 
@@ -914,6 +934,7 @@ html:not(.js) .table-wrap {
 }
 .authors strong {
   color: var(--text);
+  white-space: nowrap;
 }
 .aff {
   display: block;
@@ -1051,9 +1072,27 @@ html[data-phase='night'] .results .mk-q { color: #a3b0de; }
   }
 }
 
+/* between a phone and a small laptop the prompt has no room beside the buttons (it would fold into three lines),
+   so it takes a row of its own */
+@media (min-width: 721px) and (max-width: 820px) {
+  .scene {
+    --hud0: 148px;
+  }
+  .hud {
+    flex-wrap: wrap;
+  }
+  .prompt {
+    flex: 1 0 100%;
+  }
+}
+
 @media (max-width: 720px) {
   body {
     font-size: 16.5px;
+  }
+  .scene {
+    --hud0: 148px;
+    --road: 66.25vw; /* 800 units to the width */
   }
   .topbar {
     flex-direction: column-reverse;
@@ -1189,6 +1228,36 @@ html[data-phase='night'] .results .mk-q { color: #a3b0de; }
   .toast {
     top: 56px;
   }
+  .scene.no-lede .toast {
+    top: 8px; /* no introduction to cover: it covers the links instead */
+  }
+  /* A short screen (world.js sets .is-short): the three checks share one line under short names, and the reason for
+     an odd mark goes below them. That is fifty pixels more for the rider being inspected. */
+  .scene.is-short .checks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 6px;
+  }
+  .scene.is-short .checks li {
+    display: contents;
+  }
+  .scene.is-short .checks .mk {
+    width: auto;
+  }
+  .scene.is-short .checks .mk ~ span:not(.why) {
+    margin-right: 10px;
+  }
+  .scene.is-short .checks .why {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .scene.is-short .checks .long {
+    display: none;
+  }
+  .scene.is-short .checks .short {
+    display: inline;
+  }
 }
 
 /* narrower than any current phone: the word goes, the button and its name stay */
@@ -1219,11 +1288,61 @@ html[data-phase='night'] .results .mk-q { color: #a3b0de; }
   }
 }
 
+/* On paper: the name, then the research. Dark ink on white at any hour, and no entry split across two pages. */
 @media print {
+  html,
+  html[data-phase='night'] {
+    --paper: #fff;
+    --text: #16204a;
+    --muted: #4d5a88;
+    --rule: #c9d9e4;
+    --link: #1f4fd0;
+    color-scheme: light;
+  }
   .scene {
-    display: none;
+    height: auto;
+    min-height: 0;
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 0 var(--pad);
+    overflow: visible;
+    background: none;
+  }
+  .scene > :not(.monument) {
+    display: none !important;
+  }
+  .monument {
+    position: static;
+    transform: none !important;
+    opacity: 1 !important;
+    font-size: 40pt;
+    line-height: 1;
+    white-space: normal;
+    text-align: left;
+    color: var(--text);
+  }
+  .monument span {
+    display: inline;
+  }
+  .block {
+    padding-top: 30pt;
   }
   .block > h2 {
     position: static;
+    font-size: 22pt;
+    margin-bottom: 12pt;
+  }
+  .block > h2,
+  .block-body h3,
+  .aside {
+    break-after: avoid;
+  }
+  .pub,
+  .cv li,
+  .awards li {
+    break-inside: avoid;
+  }
+  .foot {
+    margin-top: 30pt;
   }
 }

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, access } from 'node:fs/promises';
 import { SPECIMENS, remix } from '../assets/js/scene/specimens.js';
-import { paletteAt, moonUp, W } from '../assets/js/scene/scenery.js';
+import { paletteAt, contrast, moonUp, W } from '../assets/js/scene/scenery.js';
 import { ROAD_TOP, ROAD_BOTTOM, LANES, depth, HORIZON, WIND_MAX, cruise, sailOf } from '../assets/js/scene/world.js';
 import { STR } from '../assets/js/i18n.js';
 
@@ -272,4 +272,46 @@ test('the first screen fits a phone as a browser really shows it', async () => {
   assert.match(css.match(/\.conditions \{[^}]*\}/)[0], /color-scheme: light/);
   // the banner is cut to the length of its words
   assert.match(specimens, /getComputedTextLength\(\)/);
+});
+
+test('the words on the sky can be read at every hour', () => {
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const mix = (a, b, t) => '#' + hex(a).map((v, i) => Math.round(v + (hex(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
+  const grey = (c) => { const [r, g, b] = hex(c); return Math.max(r, g, b) > 110 && Math.min(r, g, b) < 190; }; // neither dark nor pale
+  for (let h = 0; h < 24; h += 0.05) {
+    const p = paletteAt(h), at = `${h.toFixed(2)}h`;
+    // at sunset and sunrise these colours used to be mixed half and half: a grey name on a half-lit sky (contrast 1.0)
+    assert.ok(!grey(p.title), `the name is neither dark nor pale at ${at}: ${p.title}`);
+    assert.ok(!grey(p.onSky), `the top bar is neither dark nor pale at ${at}: ${p.onSky}`);
+    assert.ok(contrast(p.title, mix(p.skyA, p.skyB, 0.75)) >= 2.8, `the name against the low sky at ${at}`);
+    assert.ok(contrast(p.onSky, mix(p.skyA, p.skyB, 0.15)) >= 3.5, `the top bar against the high sky at ${at}`);
+  }
+});
+
+test('paper, first paint, tablets and short phones', async () => {
+  const read = (f) => readFile(new URL('assets/' + f, root), 'utf8');
+  const [css, world, main, starry] = await Promise.all([read('css/main.css'), read('js/scene/world.js'), read('js/main.js'), read('js/starry/starry.js')]);
+  // on paper the name is printed and the ink is dark whatever the hour
+  const print = css.slice(css.indexOf('@media print'));
+  assert.ok(print.length > 200 && css.includes('@media print'));
+  assert.match(print, /html\[data-phase='night'\] \{[^}]*--text: #16204a;/);
+  assert.match(print, /\.scene > :not\(\.monument\) \{\s*display: none !important;/);
+  assert.match(print, /break-inside: avoid;/);
+  // the stylesheet puts the horizon where the script will, so that the name does not jump when the script starts
+  assert.match(css, /--horizon: max\(calc\(\(max\(100svh, 540px\) - var\(--hud0\)\) \* 0\.4111\), calc\(max\(100svh, 540px\) - var\(--hud0\) - var\(--road\)\)\);/);
+  assert.ok(Math.abs((HORIZON - 100) / 900 - 0.4111) < 1e-4, 'the sky is 370 of the 900 units kept above the controls');
+  assert.ok(Math.abs((1000 - HORIZON) / 1150 - 0.4609) < 1e-4 && Math.abs((1000 - HORIZON) / 800 - 0.6625) < 1e-4, '--road is the ground below the horizon, per unit of width');
+  assert.match(world, /const minW = narrow\.matches \? 800 : 1150;/);
+  assert.match(world, /let s = \(view\.h - view\.hud\) \/ 900;/);
+  // an inspected rider is moved no further than it takes to show it
+  assert.match(world, /clamp\(clamp\(rest, fr\.t \+ H \* 0\.3, fr\.t \+ H \* 0\.7\), lo, hi\)/);
+  // between a phone and a laptop the prompt takes its own row instead of folding into three lines
+  assert.match(css, /@media \(min-width: 721px\) and \(max-width: 820px\) \{[^@]*\.prompt \{\s*flex: 1 0 100%;/);
+  // a short phone: the card's checks share a line, each under a one-word name
+  assert.match(world, /classList\.toggle\('is-short'/);
+  assert.match(css, /\.scene\.is-short \.checks li \{\s*display: contents;/);
+  assert.match(main, /\[\['long', text\], \['short', short\]\]/);
+  for (const l of ['en', 'zh']) for (const k of ['thPel', 'thBike', 'thRide']) assert.ok(STR[l][k].length <= 8, `${l}.${k} is the one-word name of a check`);
+  // in the painting, the sky beside the letters of the name is sky too
+  assert.match(starry, /title\?\.glyphs\.some\(/);
 });
