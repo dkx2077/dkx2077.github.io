@@ -71,8 +71,8 @@ function setHour(h) {
   document.documentElement.dataset.phase = pal.phase;
   themeMeta?.setAttribute('content', pal.skyA);
   $('c-time').value = h;
-  const hh = Math.floor(h) % 24, mm = Math.round((h % 1) * 60);
-  $('c-time-out').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  const min = Math.round(h * 60) % 1440; // whole minutes first: 12.995 hours is 13:00, not 12:60
+  $('c-time-out').textContent = `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 }
 const query = new URLSearchParams(location.search);
 if (query.has('hour')) followClock = false;
