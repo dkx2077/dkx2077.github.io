@@ -117,6 +117,26 @@ a:hover {
   user-select: none;
   -webkit-user-select: none;
 }
+/* Until main.js has set the hour's own colours there is only day or night, and a line in the head of the page says
+   which before anything is painted. At night the scene starts as a night sky, not as a bright one that turns dark
+   a moment later. These five are the night palette of scenery.js. */
+html[data-phase='night'] .scene {
+  --skyA: #0a1030;
+  --skyB: #232d6b;
+  --sea1: #142056;
+  --onSky: #e9eeff;
+  --title: #f2e7c4;
+}
+/* and the veil the night lays over the scene (the .veil rectangle that world.js draws), until the scene draws its own */
+html[data-phase='night']:not(.js) .scene::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  background: #101a4d;
+  opacity: 0.3;
+  pointer-events: none;
+}
 /* Where the horizon comes to rest is worked out by world.js (layout) once it has measured the scene. The same sum is
    done here, so that the name and the sea are already in place on the first paint and do not jump when the script
    starts: the world keeps 900 units of height above the controls (370 of them sky), unless the width is the tighter fit. */

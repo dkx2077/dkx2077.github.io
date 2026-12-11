@@ -6,6 +6,14 @@
     <title>Kaixin Deng</title>
     <meta name="description" content="Kaixin Deng's homepage: papers on LLM evaluation and computer vision, introduced by a road full of pelicans riding bicycles." />
     <meta name="theme-color" content="#8fd6f0" />
+    <script>
+      // Before anything is painted: at night the page starts dark (main.css has a night sky ready for it) instead of
+      // starting as day and turning dark when the scripts arrive. The hours are the ones scenery.js calls night.
+      (function (d) {
+        var q = /[?&]hour=([\d.]+)/.exec(location.search), n = new Date(), h = q ? +q[1] % 24 : n.getHours() + n.getMinutes() / 60;
+        if (h >= 18.85 || h < 5.7273) (d.dataset.phase = 'night'), (document.querySelector('meta[name="theme-color"]').content = '#0a1030');
+      })(document.documentElement);
+    </script>
     <link rel="canonical" href="https://www.dengkaixin.com/" />
     <meta property="og:title" content="Kaixin Deng" />
     <meta property="og:description" content="Papers on LLM evaluation and computer vision, introduced by a road full of pelicans riding bicycles." />
@@ -21,6 +29,16 @@
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
     <link rel="preload" href="assets/fonts/archivo-latin-variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="assets/css/main.css" />
+    <!-- everything main.js imports, named here so that it is all fetched at once and not one layer of imports after another -->
+    <link rel="modulepreload" href="assets/js/i18n.js" />
+    <link rel="modulepreload" href="assets/js/scene/svg.js" />
+    <link rel="modulepreload" href="assets/js/scene/parts.js" />
+    <link rel="modulepreload" href="assets/js/scene/vehicles.js" />
+    <link rel="modulepreload" href="assets/js/scene/scenery.js" />
+    <link rel="modulepreload" href="assets/js/scene/specimens.js" />
+    <link rel="modulepreload" href="assets/js/scene/crossing.js" />
+    <link rel="modulepreload" href="assets/js/scene/audio.js" />
+    <link rel="modulepreload" href="assets/js/scene/world.js" />
     <script type="module" src="assets/js/main.js"></script>
     <script defer src="https://cloud.umami.is/script.js" data-website-id="5937d538-dd8f-43c0-9411-d80c9a3f2bb7" data-domains="www.dengkaixin.com" data-do-not-track="true"></script>
   </head>

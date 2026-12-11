@@ -354,3 +354,31 @@ test('words over the sky keep clear of clouds and of each other', async () => {
   assert.match(css, /\.toast \{[^}]*text-wrap: balance;/);
   for (const l of ['en', 'zh']) assert.equal(STR[l].evalOn(21, 11, 5, 5).match(/\d /g)?.length, 3, `${l}: each count stays with its word`);
 });
+
+test('the first paint: dark at night, and the scripts fetched together', async () => {
+  const css = await readFile(new URL('assets/css/main.css', root), 'utf8');
+  // a line in the head decides day or night before anything is painted; it must agree with the palette, minute by minute
+  const m = html.match(/if \(h >= ([\d.]+) \|\| h < ([\d.]+)\) \(d\.dataset\.phase = 'night'\)/);
+  assert.ok(m, 'the line that sets the phase before the first paint');
+  assert.ok(html.indexOf(m[0]) < html.indexOf('rel="stylesheet"'), 'it runs before the stylesheet is applied');
+  for (let min = 0; min < 1440; min++) {
+    const h = Math.floor(min / 60) + (min % 60) / 60;
+    assert.equal(h >= +m[1] || h < +m[2], paletteAt(h).phase === 'night', `night or day at ${Math.floor(min / 60)}:${min % 60}`);
+  }
+  // and the night sky that is ready for it is the night palette
+  const night = css.match(/html\[data-phase='night'\] \.scene \{([^}]*)\}/)[1], pal = paletteAt(0);
+  for (const k of ['skyA', 'skyB', 'sea1', 'onSky', 'title']) assert.match(night, new RegExp(`--${k}: ${pal[k]};`), k);
+  assert.match(html, new RegExp(`\\.content = '${pal.skyA}'`), 'the browser bar takes the same sky');
+  // every module main.js needs at the start is named in the head, so that none waits for another to be read first
+  const seen = new Set(), walk = async (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const src = await readFile(new URL(file, root), 'utf8');
+    for (const [, spec] of src.matchAll(/^import [^'"]*from '([^']+)';/gm)) await walk(new URL(spec, new URL(file, 'file:///')).pathname.slice(1));
+  };
+  await walk('assets/js/main.js');
+  seen.delete('assets/js/main.js');
+  const named = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)" \/>/g)].map((x) => x[1]);
+  assert.deepEqual([...named].sort(), [...seen].sort());
+  assert.ok(!named.some((f) => f.includes('starry')), 'the painted version is fetched only when the moon is pressed');
+});
