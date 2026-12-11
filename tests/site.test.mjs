@@ -105,6 +105,8 @@ test('the page references files that exist and keeps its landmarks', async () =>
   for (const re of [/rel="icon" href="assets\/favicon\.svg"/, /rel="icon" href="assets\/favicon-48\.png" sizes="48x48"/, /rel="apple-touch-icon" href="assets\/apple-touch-icon\.png"/]) assert.match(html, re);
   for (const id of ['top', 'about', 'publications', 'awards', 'contact', 'appendix', 'generate', 'card', 'results']) assert.ok(html.includes(`id="${id}"`), `#${id}`);
   assert.equal((html.match(/<h1[\s>]/g) || []).length, 1);
+  // a rider is a button that opens its card: it says whether the card is open, and the card is read out when it opens
+  assert.match(html, /<p class="sr" id="say" role="status"><\/p>/);
   assert.match(html, /<section[^>]*id="appendix"[^>]*\shidden>/, 'the appendix is kept in the markup but hidden');
   assert.ok(!/href="#appendix"/.test(html), 'nothing links to the hidden appendix');
   assert.equal((html.match(/class="pub"/g) || []).length, 11, 'eleven publications');
@@ -337,6 +339,12 @@ test('words over the sky keep clear of clouds and of each other', async () => {
   // the marks on a card can be read: each at least 4.5:1 against the card
   const shell = css.match(/--shell: (#[0-9a-f]{6});/)[1];
   for (const k of ['y', 'n', 'h', 'q']) assert.ok(contrast(css.match(new RegExp(`\\.mk-${k} \\{ color: (#[0-9a-f]{6}); \\}`))[1], shell) >= 4.5, `.mk-${k}`);
+  // for those who do not see a card open: the rider says its card is open, and the card's gist is read out
+  const world = await read('js/scene/world.js');
+  assert.match(world, /i\.root\.setAttribute\('aria-expanded', 'true'\);/);
+  assert.equal((world.match(/setAttribute\('aria-expanded', 'false'\)/g) || []).length, 2, 'closed again on deselect and when another is chosen');
+  assert.match(main, /\$\('say'\)\.textContent = lang === 'zh' \?/);
+  assert.match(main, /\$\('say'\)\.textContent = '';/);
   // a message of two lines breaks near its middle, and never between a count and what it counts
   assert.match(css, /\.toast \{[^}]*text-wrap: balance;/);
   for (const l of ['en', 'zh']) assert.equal(STR[l].evalOn(21, 11, 5, 5).match(/\d /g)?.length, 3, `${l}: each count stays with its word`);

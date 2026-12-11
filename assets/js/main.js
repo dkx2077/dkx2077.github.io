@@ -164,10 +164,13 @@ function showCard(i) {
   if (!i) {
     card.hidden = true;
     scene.classList.remove('has-card', 'tight-card');
+    $('say').textContent = '';
     measureHud();
     return;
   }
   const d = i.def;
+  // focus stays on the rider, so the card is also read out: a screen reader would otherwise say nothing at all
+  $('say').textContent = lang === 'zh' ? `${d.name.zh}。${d.note.zh}${d.verdict.text.zh}` : `${d.name[lang]}. ${d.note[lang]} ${d.verdict.text[lang]}`;
   $('card-no').textContent = S.no(d.no, highest);
   $('card-name').textContent = d.name[lang];
   $('card-prompt').textContent = d.prompt[lang];

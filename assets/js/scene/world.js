@@ -202,6 +202,7 @@ export function createWorld(scene, hooks = {}) {
   function label(i) {
     const name = i.def.name[state.lang] || i.def.name.en;
     i.root.setAttribute('aria-label', name + '. ' + (i.def.prompt[state.lang] || i.def.prompt.en));
+    i.root.setAttribute('aria-expanded', selected === i); // a rider is a button that opens its card
   }
 
   function remove(i) {
@@ -430,9 +431,10 @@ export function createWorld(scene, hooks = {}) {
   /* ----------------------------------------------------------- selection */
 
   function select(i, o = {}) {
-    if (selected && selected !== i) selected.root.classList.remove('is-selected');
+    if (selected && selected !== i) selected.root.classList.remove('is-selected'), selected.root.setAttribute('aria-expanded', 'false');
     selected = i;
     i.root.classList.add('is-selected');
+    i.root.setAttribute('aria-expanded', 'true');
     scenery.clearView(i.def.lane);
     cam.follow = i;
     cam.vx = 0;
@@ -443,6 +445,7 @@ export function createWorld(scene, hooks = {}) {
   function deselect() {
     if (!selected) return;
     selected.root.classList.remove('is-selected');
+    selected.root.setAttribute('aria-expanded', 'false');
     scenery.clearView(null);
     selected = null;
     cam.follow = null;
