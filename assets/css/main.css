@@ -44,8 +44,12 @@ html[data-phase='night'] {
   box-sizing: border-box;
 }
 html {
-  scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
+}
+/* Links inside the page glide to their section. A link from elsewhere that points straight at a section should
+   arrive there at once, so the gliding starts only when the page has loaded (main.js adds .settled). */
+html.settled {
+  scroll-behavior: smooth;
 }
 body {
   margin: 0;
@@ -1299,7 +1303,7 @@ html[data-phase='night'] .results .mk-q { color: #a3b0de; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
+  html.settled {
     scroll-behavior: auto;
   }
   * {

@@ -345,6 +345,11 @@ test('words over the sky keep clear of clouds and of each other', async () => {
   assert.equal((world.match(/setAttribute\('aria-expanded', 'false'\)/g) || []).length, 2, 'closed again on deselect and when another is chosen');
   assert.match(main, /\$\('say'\)\.textContent = lang === 'zh' \?/);
   assert.match(main, /\$\('say'\)\.textContent = '';/);
+  // links inside the page glide; an address that names a section opens at that section without a glide from the top
+  assert.match(css, /html\.settled \{\s*scroll-behavior: smooth;/);
+  assert.ok(!/^html \{[^}]*scroll-behavior: smooth/m.test(css), 'not before the page has loaded');
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*html\.settled \{\s*scroll-behavior: auto;/);
+  assert.match(main, /addEventListener\('load', settle\)/);
   // a message of two lines breaks near its middle, and never between a count and what it counts
   assert.match(css, /\.toast \{[^}]*text-wrap: balance;/);
   for (const l of ['en', 'zh']) assert.equal(STR[l].evalOn(21, 11, 5, 5).match(/\d /g)?.length, 3, `${l}: each count stays with its word`);

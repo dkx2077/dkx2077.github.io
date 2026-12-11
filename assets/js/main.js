@@ -422,6 +422,11 @@ setLang(lang);
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) setPaused(true);
 measureHud();
 world.start();
+// Links inside the page glide (main.css, html.settled). The browser's own first jump, to a section named in the
+// address, should not: the class arrives after that jump has been made.
+const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add('settled')));
+if (document.readyState === 'complete') settle();
+else addEventListener('load', settle);
 if (query.has('starry')) requestAnimationFrame(() => requestAnimationFrame(openStarry)); // for testing: opens the painted version once the moon is up
 window.pelicans = world; // for the curious: open the console
 Object.defineProperty(world, 'starry', { get: () => starry });
