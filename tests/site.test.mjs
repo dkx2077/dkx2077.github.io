@@ -321,8 +321,13 @@ test('paper, first paint, tablets and short phones', async () => {
 test('words over the sky keep clear of clouds and of each other', async () => {
   const read = (f) => readFile(new URL('assets/' + f, root), 'utf8');
   const [css, main] = await Promise.all([read('css/main.css'), read('js/main.js')]);
-  // a halo of the sky's own colour: a cloud of nearly the words' colour cannot swallow them
-  assert.match(css, /\.topbar \{[^}]*text-shadow: 0 0 3px var\(--skyA\), 0 0 9px var\(--skyA\);/);
+  // pale words carry a halo of the sky's own colour, so a cloud of nearly their colour cannot swallow them;
+  // dark words carry none (on a white cloud or the sun it would only smudge)
+  assert.match(css, /\.topbar \{[^}]*text-shadow: 0 0 3px var\(--halo, transparent\), 0 0 9px var\(--halo, transparent\);/);
+  for (let h = 0; h < 24; h += 0.25) {
+    const pal = paletteAt(h), pale = contrast(pal.onSky, '#000000') > contrast(pal.onSky, '#ffffff');
+    assert.equal(pal.halo, pale ? pal.skyA : 'transparent', `halo at ${h}`);
+  }
   assert.match(css, /\.lang \{[^}]*text-shadow: none;/, 'the language button has its own ground');
   // on a phone a message stands where the introduction is, and the introduction steps aside while it is up
   assert.match(main, /scene\.classList\.add\('has-toast'\)/);

@@ -59,6 +59,9 @@ export function paletteAt(hour) {
     const score = (c) => contrast(c, sky) * (lum(c) > 0.5 ? glow : 1);
     out[k] = score(ca) >= score(cb) ? ca : cb;
   }
+  // Pale words carry a halo of the sky's own colour: unseen on the sky, it keeps a cloud of nearly their colour from
+  // swallowing them (a peach cloud at dusk). Dark words need none, and on a white cloud or the sun it would only smudge.
+  out.halo = lum(out.onSky) > 0.5 ? out.skyA : 'transparent';
   out.veil = lerp(EXTRA[a][0], EXTRA[b][0], t);
   out.lights = lerp(EXTRA[a][1], EXTRA[b][1], t);
   out.stars = lerp(EXTRA[a][2], EXTRA[b][2], t);
@@ -379,6 +382,7 @@ export function buildScenery(L, skySvg) {
     root.style.setProperty('--veil', pal.veil.toFixed(3));
     root.style.setProperty('--lights', pal.lights.toFixed(3));
     root.style.setProperty('--stars', pal.stars.toFixed(3));
+    root.style.setProperty('--halo', pal.halo);
     root.dataset.phase = pal.phase;
     return pal;
   }

@@ -282,11 +282,11 @@ a:hover {
   gap: 24px;
   padding: 20px var(--pad) 0;
   color: var(--onSky);
-  /* a little of the sky's own colour around each letter: unseen on the sky, it keeps the words readable when a cloud
-     of nearly their colour drifts behind them (pale words, peach cloud, at dusk) */
-  text-shadow: 0 0 3px var(--skyA), 0 0 9px var(--skyA);
+  /* while the words are pale (scenery.js sets --halo), a little of the sky's own colour around each letter: unseen on
+     the sky, it keeps them readable when a cloud of nearly their colour drifts behind them (a peach cloud at dusk) */
+  text-shadow: 0 0 3px var(--halo, transparent), 0 0 9px var(--halo, transparent);
   pointer-events: none;
-  transition: color 0.6s;
+  transition: color 0.6s, text-shadow 0.6s;
 }
 .topbar > * {
   pointer-events: auto;
