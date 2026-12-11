@@ -309,6 +309,8 @@ test('paper, first paint, tablets and short phones', async () => {
   assert.match(world, /let s = \(view\.h - view\.hud\) \/ 900;/);
   // an inspected rider is moved no further than it takes to show it
   assert.match(world, /clamp\(clamp\(rest, fr\.t \+ H \* 0\.3, fr\.t \+ H \* 0\.7\), lo, hi\)/);
+  // on the narrowest phones the prompt keeps to two lines: a touch smaller, without the $ before it
+  assert.match(css, /@media \(max-width: 340px\) \{[^@]*\.prompt \{\s*padding-left: 11px;\s*font-size: 13px;\s*\}\s*\.prompt-caret \{\s*display: none;/);
   // between a phone and a laptop the prompt takes its own row instead of folding into three lines
   assert.match(css, /@media \(min-width: 721px\) and \(max-width: 820px\) \{[^@]*\.prompt \{\s*flex: 1 0 100%;/);
   // a card that would take most of a phone's screen: its checks share a line, each under a one-word name
@@ -369,6 +371,13 @@ test('the first paint: dark at night, and the scripts fetched together', async (
   const night = css.match(/html\[data-phase='night'\] \.scene \{([^}]*)\}/)[1], pal = paletteAt(0);
   for (const k of ['skyA', 'skyB', 'sea1', 'onSky', 'title']) assert.match(night, new RegExp(`--${k}: ${pal[k]};`), k);
   assert.match(html, new RegExp(`\\.content = '${pal.skyA}'`), 'the browser bar takes the same sky');
+  // the name waits for its own typeface instead of standing in another and changing shape; ordinary text does not wait
+  const faces = [...css.matchAll(/@font-face \{([^}]*)\}/g)].map((x) => x[1]);
+  assert.equal(faces.length, 2);
+  assert.match(faces[0], /font-family: 'Archivo';[^]*font-display: swap;/);
+  assert.match(faces[1], /font-family: 'Archivo Name';[^]*font-display: block;/);
+  assert.equal(faces[0].match(/src: [^;]+;/)[0], faces[1].match(/src: [^;]+;/)[0], 'one file under two names');
+  assert.match(css, /\.monument \{[^}]*font-family: 'Archivo Name', var\(--sans\);/);
   // every module main.js needs at the start is named in the head, so that none waits for another to be read first
   const seen = new Set(), walk = async (file) => {
     if (seen.has(file)) return;

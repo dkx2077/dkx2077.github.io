@@ -7,6 +7,16 @@
   font-stretch: 62% 125%;
   font-display: swap;
 }
+/* The same file under a second name, for the big name alone. Ordinary text may stand in the system's typeface until
+   Archivo arrives (swap). The name waits for it instead (block): the stand-in is a third narrower, and the whole
+   name would change shape before the visitor's eyes. */
+@font-face {
+  font-family: 'Archivo Name';
+  src: url('../fonts/archivo-latin-variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: block;
+}
 
 :root {
   --ink: #16204a;
@@ -182,6 +192,7 @@ html[data-phase='night']:not(.js) .scene::after {
   margin: 0;
   transform: translate(-50%, 0);
   transform-origin: 50% 92%;
+  font-family: 'Archivo Name', var(--sans);
   font-size: min(10.6vw, 25vh);
   line-height: 0.8;
   font-weight: 900;
@@ -1308,6 +1319,14 @@ html[data-phase='night'] .results .mk-q { color: #a3b0de; }
 
 /* narrower than any current phone: the word goes, the button and its name stay */
 @media (max-width: 340px) {
+  /* the prompt keeps to two lines on the narrowest phones: a touch smaller, and without the $ before it */
+  .prompt {
+    padding-left: 11px;
+    font-size: 13px;
+  }
+  .prompt-caret {
+    display: none;
+  }
   .tool-wide {
     flex: 1 1 0;
     padding: 0 6px;
