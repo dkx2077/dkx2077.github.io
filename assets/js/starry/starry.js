@@ -6,6 +6,7 @@
 // a whirlpool, the stars and the moon stay where they were, and the paint streams the way the wind blows.
 // The SVG stays underneath, unseen, and goes on receiving every click, drag and key press.
 import { HORIZON, LAMP_HEAD } from '../scene/scenery.js';
+import { traceStarlight } from '../scene/starlight.js';
 
 const TAU = Math.PI * 2, FPS = 12, FS = 0.5;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -148,7 +149,7 @@ function contour(far) {
 // Ground the scene fills with flat colour. Here it is painted by hand instead (see paintGround).
 const GROUND = new Set(['c-sea1', 'c-sea2', 'c-sea3', 'c-sand', 'c-prom', 'c-promLine', 's-promline', 'c-verge', 'c-road', 'c-curb', 'c-apron']);
 // never drawn as they stand: hit areas, the night tint, contact shadows and lamp light (each laid in separately)
-const UNSEEN = new Set(['hit', 'shadow', 'veil', 'lights']);
+const UNSEEN = new Set(['hit', 'shadow', 'veil', 'lights', 'starlight']);
 // colours that come from a class rather than an attribute, by the palette entry they use
 const FILLS = { 'c-hill': 'hill', 'c-paint': 'paint', 'c-apronD': 'apronD' }, STROKES = { 's-rail': 'rail' };
 
@@ -236,7 +237,6 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
   const cv = document.createElement('canvas');
   cv.className = 'starry-canvas';
   cv.setAttribute('aria-hidden', 'true'); // the scene underneath is still the one that is read out and operated
-  scene.insertBefore(cv, svg.nextSibling);
   const ctx = cv.getContext('2d');
 
   // The picture is laid out in the world's own view: `s` pixels to a unit, `top` the unit at the upper edge.
@@ -385,11 +385,33 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
       fine.add(r > 2.4 ? '#fff6cf' : '#cfe0e6', x * s - l, Y(y), x * s + l, Y(y));
     }
     fine.flush(ctx, clamp(bw * 0.4, 2, 3.2));
+    // The same brief meteor as in the drawing, here with a brushful of gold.
+    const m = state.meteor;
+    if (m?.alpha) {
+      const x = m.x * s, y = Y(m.y), tx = m.tx * s, ty = Y(m.ty);
+      const glow = ctx.createLinearGradient(tx, ty, x, y);
+      glow.addColorStop(0, 'rgba(247,184,42,0)');
+      glow.addColorStop(0.75, '#fad24a');
+      glow.addColorStop(1, '#fff6cf');
+      ctx.globalAlpha = m.alpha;
+      ctx.strokeStyle = glow;
+      ctx.lineWidth = bw * 0.76;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.fillStyle = '#fffdf2';
+      ctx.beginPath();
+      ctx.arc(x, y, bw * 0.86, 0, TAU);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
     // every star gets a thick centre, laid on last like the final touch of a loaded brush
     ctx.lineCap = 'round';
     for (const st of vort) {
       if (st.moon) continue;
       const x = st.x * s, y = Y(st.y), R = st.R * s, grow = st.born ? clamp((t - st.born) * 2.5, 0.2, 1) : 1;
+      st.grow = grow;
       ctx.fillStyle = '#fff6cf';
       ctx.beginPath();
       ctx.arc(x, y, R * 0.5 * grow, 0, TAU);
@@ -534,20 +556,18 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
   // What is painted depends only on the view, so it is kept until the view changes.
   const level = (r) => (r - 0.5) * 0.16;
   function paintGround(c, rnd) {
-    const hy = Y(HORIZON), mx = moon.x * s, sea1 = Y(612);
+    const hy = Y(HORIZON), sea1 = Y(612);
     const strip = (u0, u1, base, o) => {
       const a = Math.max(Y(u0), -8), b = Math.min(Y(u1), H + 8);
       if (b <= a) return;
       if (base) (c.fillStyle = base), c.fillRect(0, a, W, b - a);
       dab(c, rnd, 0, a, W, b, o);
     };
-    // the sea, with the moon laid on it as a broken column of light
+    // The moving reflections are painted separately from this cached sea.
     strip(HORIZON, 612, '#12256a', {
       angle: (x, y, r) => level(r),
       color(x, y, r) {
         const d = clamp((y - hy) / (sea1 - hy), 0, 1);
-        if (Math.abs(x - mx) < bw * (3 + d * 12) && r < 0.62) return pick(['#f7b82a', '#fad24a', '#fde98a', '#fff6cf'], rnd());
-        for (const q of bright) if (Math.abs(x - q.x * s) < bw * (1.2 + d * 4) && r < 0.2) return pick(['#fad24a', '#fde98a'], rnd());
         return pick(SEA, d * 0.75 + r * 0.38 - 0.05);
       },
     });
@@ -562,7 +582,7 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
   }
   let ground = { key: '', y0: 0, frames: [] };
   function groundFor() {
-    const key = `${cv.width}|${cv.height}|${s.toFixed(4)}|${top.toFixed(1)}|${Math.round((moon.x * s) / 24)}`;
+    const key = `${cv.width}|${cv.height}|${s.toFixed(4)}|${top.toFixed(1)}`;
     if (key !== ground.key) ground = { key, y0: clamp(Math.floor(Y(HORIZON)) - 2, 0, H - 1), frames: [] };
     // one new hand a frame, so a change of view costs one painting of the ground at a time
     if (ground.frames.length < 3) {
@@ -575,6 +595,16 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
       ground.frames.push(c);
     }
     return ground;
+  }
+
+  // At sea level, behind the paddle wheel, handrails, beach huts and road.
+  const ripples = batcher(), waterColors = ['#94c7e8', '#f7b82a', '#fff2ac'];
+  function paintWater() {
+    if (Y(HORIZON) > H || Y(610) < 0) return;
+    traceStarlight(world, bright, added, (k, x, y, x1, y1) => {
+      ripples.add(waterColors[k], x * s, Y(y), x1 * s, Y(y1));
+    });
+    ripples.flush(ctx, clamp(s * 4.1, 2, bw * 0.84), waterColors);
   }
 
   /* --------------------------------------- everything else, from the SVG */
@@ -827,8 +857,11 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
 
   // Light thrown by a lamp is a thin glaze of warm colour over whatever is behind it, strongest at the lamp. It goes
   // into the line work at the lamp's own depth, like the halos, so nearer things stand in front of it.
+  // Keep canvas resources local to this painting, never on the long-lived SVG nodes.
+  const beams = new WeakMap();
   function beam(n, p, a) {
-    if (n._bc !== lb) {
+    let g = beams.get(n);
+    if (!g) {
       let b;
       try {
         b = n.getBBox();
@@ -836,14 +869,13 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
         return;
       }
       const fromLeft = n.getAttribute('fill').includes('beamR');
-      const g = lb.createLinearGradient(fromLeft ? b.x : b.x + b.width, 0, fromLeft ? b.x + b.width : b.x, 0);
+      g = lb.createLinearGradient(fromLeft ? b.x : b.x + b.width, 0, fromLeft ? b.x + b.width : b.x, 0);
       g.addColorStop(0, 'rgba(255,233,166,.95)');
       g.addColorStop(1, 'rgba(255,233,166,0)');
-      n._bc = lb;
-      n._bg = g;
+      beams.set(n, g);
     }
     lb.globalAlpha = a;
-    lb.fillStyle = n._bg;
+    lb.fillStyle = g;
     lb.fill(p);
   }
 
@@ -1005,9 +1037,11 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
   // Where the strokes on one rider go: fixed to its own box, so the paint travels with it instead of swimming.
   // A rider is painted with the widest brush it can take: how many strokes tall it would be decides which.
   const boxOf = (d) => d.box || [-d.w / 2, -d.h, d.w, d.h];
+  const sites = new WeakMap();
   function sitesFor(i, kpx) {
     const key = Math.round(kpx * 200);
-    if (i._dabs && i._dabs.key === key) return i._dabs;
+    const cached = sites.get(i);
+    if (cached?.key === key) return cached;
     const b = boxOf(i.def), tall = (i.def.h * i.k * view.base) / dw, size = tall < 17 ? 0 : tall < 28 ? 1 : 2, w = BRUSH[size];
     const n = Math.min(2600, Math.ceil((b[2] * kpx * b[3] * kpx) / (w * w * 3.3 * 0.4)));
     const r = rng(hash(i.def.id)), pts = new Float32Array(n * 4);
@@ -1017,7 +1051,9 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
       pts[k * 4 + 2] = r();
       pts[k * 4 + 3] = r();
     }
-    return (i._dabs = { key, n, pts, size });
+    const result = { key, n, pts, size };
+    sites.set(i, result);
+    return result;
   }
 
   const strokes = [batcher(), batcher(), batcher()]; // one per width of brush
@@ -1137,13 +1173,19 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
     cv.height = Math.ceil(H * dpr);
     bw = clamp(Math.sqrt(W * H) / 170, 4.2, 8);
     sync();
+    // Keep tapped stars and their reflections together through rotation.
+    for (const q of added) {
+      q.x = q.u * vw;
+      q.y = top + q.v * (HORIZON - top);
+      q.R = q.radius / view.base;
+    }
     chooseStars();
     seedSky();
     buildFigures();
     titleKey = ground.key = '';
   }
 
-  let t = 2, acc = 1, last = performance.now(), raf = 0, alive = true, onScreen = true, cost = 0, slow = 0, mode = 'reveal', seen = '';
+  let t = 2, acc = 0, cost = 0, slow = 0, mode = 'reveal';
   function paint(dt) {
     if (scene.clientWidth !== W || scene.clientHeight !== H) resize();
     sync();
@@ -1156,6 +1198,7 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
     paintTitle(t, dt);
     const g = groundFor();
     ctx.drawImage(g.frames[boil % g.frames.length], 0, g.y0, W, H - g.y0);
+    paintWater();
     paintScene(boil);
     // the corners fall off into the dark, as varnish does
     const v = ctx.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.35, W / 2, H * 0.5, Math.hypot(W, H) * 0.62);
@@ -1164,30 +1207,19 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
     ctx.fillStyle = v;
     ctx.fillRect(0, 0, W, H);
   }
-  // everything a still picture depends on: if none of it has changed while the scene is paused, nothing is repainted
-  const stillKey = () =>
-    [cam.x.toFixed(1), view.s.toFixed(3), view.top.toFixed(1), scene.clientWidth, scene.clientHeight, world.instances.length, world.selected?.def.id, state.evalOn, state.lang, state.wind.toFixed(2),
-      world.fxCount, L.anno.childElementCount, added.length, ground.frames.length, document.activeElement?.dataset?.spec, scene.classList.contains('moon-hot'), sc.moonAt().x.toFixed(0)].join('|');
-  function loop(now) {
-    if (!alive) return;
-    raf = requestAnimationFrame(loop);
-    const el = Math.min(0.25, (now - last) / 1000);
-    last = now;
-    if (!onScreen) return;
+  function loop(el) {
+    // The underlying SVG stays at full frame rate throughout the opening and closing transitions.
+    if (mode !== 'on') world.headless(Math.min(0.05, el));
     acc += el;
     // twelve frames a second, more while the view is moving under a hand, fewer on a machine that cannot keep up
     const moving = cam.vx || cam.follow || svg.classList.contains('is-dragging') || Math.abs(cam.z - cam.zt) > 0.004;
-    if (acc < Math.max(moving ? 1 / 20 : 1 / FPS, (cost * (moving ? 1.2 : 1.7)) / 1000)) return;
+    if (!world.still && acc < Math.max(moving ? 1 / 20 : 1 / FPS, (cost * (moving ? 1.2 : 1.7)) / 1000)) return;
     const dt = Math.min(acc, 0.2);
     acc = 0;
     if (mode === 'on') world.headless(dt); // while the painting is up, this is the world's clock
-    if (state.paused) {
-      const key = stillKey();
-      if (key === seen) return;
-      seen = key;
-    } else t += dt;
+    if (!world.still) t += dt;
     const t0 = performance.now();
-    paint(state.paused ? 0 : dt);
+    paint(world.still ? 0 : dt);
     cost = cost * 0.8 + (performance.now() - t0) * 0.2;
     // A machine that cannot keep up first gets fewer pixels to paint, and after that fewer frames.
     slow = cost > 88 ? slow + 1 : 0;
@@ -1196,6 +1228,7 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
       slow = 0;
       cost *= 0.62;
       resize();
+      world.requestFrame();
     }
   }
 
@@ -1206,14 +1239,14 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
     const px = ux * s, py = Y(uy);
     if (title?.glyphs.some((g) => px > g.x - 3 && px < g.x + g.w + 3 && py > g.y - title.cap - 3 && py < g.y + 3)) return false;
     if (added.length >= 7) added.shift();
-    added.push({ x: ux, y: uy, R: (16 + Math.random() * 12) / view.base, tw: 0.6 + Math.random(), born: t });
+    const radius = 16 + Math.random() * 12;
+    added.push({
+      x: ux, y: uy, R: radius / view.base, tw: 0.6 + Math.random(), born: world.still ? 0 : t,
+      radius, u: ux / vw, v: (uy - top) / (HORIZON - top),
+    });
+    world.requestFrame();
     return true;
   }
-  const onVis = () => {
-    cancelAnimationFrame(raf);
-    if (!document.hidden && alive) (last = performance.now()), (raf = requestAnimationFrame(loop));
-  };
-  const io = new IntersectionObserver((es) => (onScreen = es[0].isIntersecting));
 
   // The painting opens out of the moon and closes back into it.
   const reach = (o) => Math.ceil(Math.max(...[[0, 0], [W, 0], [0, H], [W, H]].map(([x, y]) => Math.hypot(x - o[0], y - o[1])))) + 4;
@@ -1223,20 +1256,20 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
 
   resize();
   paint(0);
+  scene.insertBefore(cv, svg.nextSibling);
   world.onEmptyTap = tapSky;
-  document.addEventListener('visibilitychange', onVis);
-  io.observe(scene);
+  const detach = world.useRenderer(loop);
+  const moonButton = scene.querySelector('#moon');
+  const hover = ['pointerenter', 'pointerleave', 'focus', 'blur'];
+  for (const event of hover) moonButton.addEventListener(event, world.requestFrame);
   cv.style.clipPath = circle(origin, 0);
-  requestAnimationFrame(() => requestAnimationFrame(() => alive && mode === 'reveal' && (cv.style.clipPath = circle(origin, reach(origin)))));
+  requestAnimationFrame(() => requestAnimationFrame(() => mode === 'reveal' && (cv.style.clipPath = circle(origin, reach(origin)))));
   timer = setTimeout(() => {
-    if (!alive || mode !== 'reveal') return;
-    // the picture covers everything now: the world stops drawing itself and runs at the painter's pace
+    if (mode !== 'reveal') return;
     mode = 'on';
     cv.style.clipPath = 'none';
-    world.suspend(true);
     scene.classList.add('is-painted');
   }, SPREAD + 80);
-  raf = requestAnimationFrame(loop);
 
   return {
     canvas: cv,
@@ -1246,23 +1279,20 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
     get stars() { return added; },
     // close the picture back into a point (the moon, wherever it is by now) and hand the world its clock back
     exit(to = origin) {
-      if (!alive || mode === 'leaving') return;
+      if (mode === 'leaving') return;
       clearTimeout(timer);
       mode = 'leaving';
       world.onEmptyTap = null;
       scene.classList.remove('is-painted');
-      world.suspend(false);
+      world.requestFrame(); // restore the SVG's light even when paused
+      for (const event of hover) moonButton.removeEventListener(event, world.requestFrame);
       cv.style.transition = 'none';
       cv.style.clipPath = circle(to, reach(to));
       void cv.offsetWidth;
       cv.style.transition = '';
       cv.style.clipPath = circle(to, 0);
       timer = setTimeout(() => {
-        alive = false;
-        cancelAnimationFrame(raf);
-        document.removeEventListener('visibilitychange', onVis);
-        io.disconnect();
-        for (const i of world.instances) delete i._dabs;
+        detach();
         cv.remove();
       }, SPREAD + 80);
     },

@@ -2,7 +2,7 @@
 let ctx = null, on = false, master = null;
 
 function ensure() {
-  if (ctx) return ctx;
+  if (ctx && ctx.state !== 'closed') return ctx;
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return null;
   try {
@@ -11,6 +11,7 @@ function ensure() {
     master.gain.value = 0.22;
     master.connect(ctx.destination);
   } catch {
+    ctx?.close().catch(() => {});
     ctx = null;
   }
   return ctx;
@@ -34,8 +35,11 @@ function tone(freq, dur, o = {}) {
 export const sfx = {
   get on() { return on; },
   enable(v) {
-    on = v;
-    if (v && ensure() && ctx.state === 'suspended') ctx.resume().catch(() => {});
+    on = v && !!ensure();
+    if (!ctx) return;
+    // Muting also silences the echo of a bell that was already scheduled.
+    master.gain.setTargetAtTime(on ? 0.22 : 0, ctx.currentTime, 0.005);
+    if (on && ctx.state === 'suspended') ctx.resume().catch(() => {});
   },
   bell(delay = 0, pitch = 1) {
     tone(1760 * pitch, 0.7, { delay, vol: 0.5 });

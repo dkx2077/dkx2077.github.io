@@ -257,18 +257,17 @@ test('the first screen fits a phone as a browser really shows it', async () => {
   assert.match(world, /function fitName\(bar, horizon\)/);
   assert.match(world, /setProperty\('--name-max'/);
   assert.match(world, /resized\.observe\(topbar\)/, 'the words at the top wrap differently in the other language');
-  // the links and the language switch stay on one line
+  // The language switch never wraps.
   assert.match(css, /\.lang \{[^}]*flex: none;\s*white-space: nowrap;/);
-  // hint, panel and card sit above the controls however tall those are
+  // Overlay positions follow the actual height of the controls.
   assert.match(main, /setProperty\('--hud'/);
   assert.ok(css.split('var(--hud,').length - 1 >= 5);
-  // on a phone the hint is one line: it leaves out the parts marked `more`, and is still a sentence without them
-  assert.match(css, /\.hint \.more \{\s*display: none;/);
+  // On compact screens the hint leaves the controls a single row. The full action stays accessible.
+  assert.match(css, /@media \(max-width: 970px\) \{[^@]*\.hint \{\s*display: none;/);
+  assert.match(html, /id="generate"[^>]*data-i18n-aria="run"/);
   for (const l of ['en', 'zh']) {
-    assert.ok(STR[l].hint.split('class="more"').length - 1 >= 2, `${l}.hint marks what a phone leaves out`);
-    const short = STR[l].hint.replace(/<span class="more">.*?<\/span>/g, '');
-    assert.doesNotMatch(short, /<|\s\.|。。|\.\./, `${l}.hint without its extras: ${short}`);
-    assert.ok(short.length <= 48, `${l}.hint has to fit one line of a phone`);
+    assert.ok(STR[l].hint.length <= 32);
+    assert.ok(STR[l].run.toLowerCase().includes(STR[l].runShort.toLowerCase()));
   }
   // a message centred by `left: 50%` can never be wider than half the screen
   assert.doesNotMatch(css.match(/\.toast \{[^}]*\}/)[0], /left: 50%/);
@@ -282,13 +281,15 @@ test('the words on the sky can be read at every hour', () => {
   const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const mix = (a, b, t) => '#' + hex(a).map((v, i) => Math.round(v + (hex(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
   const grey = (c) => { const [r, g, b] = hex(c); return Math.max(r, g, b) > 110 && Math.min(r, g, b) < 190; }; // neither dark nor pale
-  for (let h = 0; h < 24; h += 0.05) {
+  for (let minute = 0; minute < 1440; minute++) {
+    const h = minute / 60;
     const p = paletteAt(h), at = `${h.toFixed(2)}h`;
     // at sunset and sunrise these colours used to be mixed half and half: a grey name on a half-lit sky (contrast 1.0)
     assert.ok(!grey(p.title), `the name is neither dark nor pale at ${at}: ${p.title}`);
     assert.ok(!grey(p.onSky), `the top bar is neither dark nor pale at ${at}: ${p.onSky}`);
-    assert.ok(contrast(p.title, mix(p.skyA, p.skyB, 0.75)) >= 2.8, `the name against the low sky at ${at}`);
-    assert.ok(contrast(p.onSky, mix(p.skyA, p.skyB, 0.15)) >= 3.5, `the top bar against the high sky at ${at}`);
+    assert.ok(contrast(p.title, mix(p.skyA, p.skyB, 0.75)) >= 3, `the name against the low sky at ${at}`);
+    assert.ok(contrast(p.onSky, mix(p.skyA, p.skyB, 0.15)) >= 4.5, `the top bar against the high sky at ${at}`);
+    assert.ok(contrast(p.onApron, mix(p.apron, '#101a4d', p.veil)) >= 4.5, `the hint against the sand at ${at}`);
   }
 });
 
@@ -302,17 +303,19 @@ test('paper, first paint, tablets and short phones', async () => {
   assert.match(print, /\.scene > :not\(\.monument\) \{\s*display: none !important;/);
   assert.match(print, /break-inside: avoid;/);
   // the stylesheet puts the horizon where the script will, so that the name does not jump when the script starts
-  assert.match(css, /--horizon: max\(calc\(\(max\(100svh, 540px\) - var\(--hud0\)\) \* 0\.4111\), calc\(max\(100svh, 540px\) - var\(--hud0\) - var\(--road\)\)\);/);
+  assert.match(css, /--horizon: max\(calc\(\(max\(100svh, 540px\) - var\(--hud0\)\) \* 0\.4111\), calc\(max\(100svh, 540px\) - var\(--hud0\) - var\(--road-height\)\)\);/);
   assert.ok(Math.abs((HORIZON - 100) / 900 - 0.4111) < 1e-4, 'the sky is 370 of the 900 units kept above the controls');
-  assert.ok(Math.abs((1000 - HORIZON) / 1150 - 0.4609) < 1e-4 && Math.abs((1000 - HORIZON) / 800 - 0.6625) < 1e-4, '--road is the ground below the horizon, per unit of width');
+  assert.ok(Math.abs((1000 - HORIZON) / 1150 - 0.4609) < 1e-4 && Math.abs((1000 - HORIZON) / 800 - 0.6625) < 1e-4, '--road-height is the ground below the horizon, per unit of width');
   assert.match(world, /const minW = narrow\.matches \? 800 : 1150;/);
   assert.match(world, /let s = \(view\.h - view\.hud\) \/ 900;/);
   // an inspected rider is moved no further than it takes to show it
   assert.match(world, /clamp\(clamp\(rest, fr\.t \+ H \* 0\.3, fr\.t \+ H \* 0\.7\), lo, hi\)/);
-  // on the narrowest phones the prompt keeps to two lines: a touch smaller, without the $ before it
-  assert.match(css, /@media \(max-width: 340px\) \{[^@]*\.prompt \{\s*padding-left: 11px;\s*font-size: 13px;\s*\}\s*\.prompt-caret \{\s*display: none;/);
-  // between a phone and a laptop the prompt takes its own row instead of folding into three lines
-  assert.match(css, /@media \(min-width: 721px\) and \(max-width: 820px\) \{[^@]*\.prompt \{\s*flex: 1 0 100%;/);
+  // One compact button and five controls fit alongside each other, also on tablets.
+  assert.match(css, /@media \(max-width: 410px\) \{[^@]*\.prompt \.compact \{\s*display: inline;/);
+  assert.match(css, /@media \(min-width: 541px\) and \(max-height: 539px\) \{[^@]*min-height: 320px;/);
+  const narrowQuery = '(max-width: 720px) and (min-height: 540px), (max-width: 540px)';
+  assert.ok(css.includes('@media ' + narrowQuery));
+  for (const script of [main, world]) assert.ok(script.includes("matchMedia('" + narrowQuery + "')"));
   // a card that would take most of a phone's screen: its checks share a line, each under a one-word name
   assert.match(main, /card\.offsetHeight > scene\.clientHeight \* 0\.6\) scene\.classList\.add\('tight-card'\)/);
   assert.match(css, /\.scene\.tight-card \.checks li \{\s*display: contents;/);
@@ -336,7 +339,7 @@ test('words over the sky keep clear of clouds and of each other', async () => {
   // on a phone a message stands where the introduction is, and the introduction steps aside while it is up
   assert.match(main, /scene\.classList\.add\('has-toast'\)/);
   assert.match(main, /scene\.classList\.remove\('has-toast'\)/);
-  const phone = css.slice(css.indexOf('@media (max-width: 720px) {'));
+  const phone = css.slice(css.indexOf('@media (max-width: 720px) and (min-height: 540px)'));
   assert.match(phone, /\.scene\.has-toast \.lede \{\s*opacity: 0;/);
   // the marks on a card can be read: each at least 4.5:1 against the card
   const shell = css.match(/--shell: (#[0-9a-f]{6});/)[1];
@@ -358,7 +361,7 @@ test('words over the sky keep clear of clouds and of each other', async () => {
   assert.match(main, /addEventListener\('load', settle\)/);
   // a message of two lines breaks near its middle, and never between a count and what it counts
   assert.match(css, /\.toast \{[^}]*text-wrap: balance;/);
-  for (const l of ['en', 'zh']) assert.equal(STR[l].evalOn(21, 11, 5, 5).match(/\d /g)?.length, 3, `${l}: each count stays with its word`);
+  for (const l of ['en', 'zh']) assert.equal(STR[l].evalOn(11, 5, 5).match(/\d /g)?.length, 3, `${l}: each count stays with its word`);
 });
 
 test('the first paint: dark at night, and the scripts fetched together', async () => {
@@ -394,4 +397,60 @@ test('the first paint: dark at night, and the scripts fetched together', async (
   const named = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)" \/>/g)].map((x) => x[1]);
   assert.deepEqual([...named].sort(), [...seen].sort());
   assert.ok(!named.some((f) => f.includes('starry')), 'the painted version is fetched only when the moon is pressed');
+});
+
+test('static English, translations and accessible names stay in sync', () => {
+  const decode = (s) => s.replaceAll('&amp;', '&');
+  for (const [, key, text] of html.matchAll(/data-i18n="([^"]+)"[^>]*>([^<]*)</g)) {
+    assert.equal(decode(text), STR.en[key], key);
+  }
+  for (const tag of html.match(/<[^>]+ data-i18n-(aria|title)="[^"]+"[^>]*>/g)) {
+    for (const [, kind, key] of tag.matchAll(/data-i18n-(aria|title)="([^"]+)"/g)) {
+      const attr = kind === 'aria' ? 'aria-label' : 'title';
+      const value = tag.match(new RegExp(' ' + attr + '="([^"]+)"'));
+      assert.ok(value, attr + ' for ' + key);
+      assert.equal(decode(value[1]), STR.en[key], key);
+    }
+  }
+  for (const [, item] of html.matchAll(/<li>([^]*?)<\/li>/g)) {
+    assert.equal((item.match(/ data-zh="[^"]+"/g) || []).length, 2, 'each role or award has both translations');
+  }
+});
+
+test('each publication has a single date and distinct, traceable links', () => {
+  const ids = new Set();
+  for (const [, item] of html.matchAll(/<li class="pub">([^]*?)<\/li>/g)) {
+    assert.equal((item.match(/<time>\d{4}<\/time>/g) || []).length, 1);
+    const links = [...item.matchAll(/href="(https:\/\/[^"]+)"[^>]+data-umami-event-publication_id="([^"]+)" data-umami-event-link_type="([^"]+)"/g)];
+    assert.ok(links.length);
+    const id = links[0][2];
+    assert.ok(item.includes('id="' + id + '"'));
+    assert.equal(item.split('aria-describedby="' + id + '"').length - 1, links.length);
+    assert.ok(!ids.has(id), id);
+    ids.add(id);
+    const types = new Set();
+    for (const [, href, key, type] of links) {
+      assert.equal(key, id);
+      assert.ok(!types.has(type));
+      types.add(type);
+      if (type === 'preprint') assert.equal(new URL(href).hostname, 'arxiv.org');
+    }
+  }
+  assert.equal(ids.size, 11);
+});
+
+test('profile and share metadata describe the same static page', () => {
+  const data = [...html.matchAll(/<script type="application\/ld\+json">([^]*?)<\/script>/g)];
+  assert.equal(data.length, 1);
+  const profile = JSON.parse(data[0][1]);
+  assert.equal(profile['@type'], 'Person');
+  assert.equal(profile.name, STR.en.title);
+  assert.ok(STR.zh.title.includes(profile.alternateName));
+  assert.ok(html.includes('rel="canonical" href="' + profile.url + '"'));
+  for (const href of profile.sameAs) assert.ok(html.includes('href="' + href + '"'));
+  assert.match(html, /<noscript><img src="assets\/og.jpg" width="1200" height="630" alt="[^"]+"/);
+  assert.equal((html.match(/property="og:image:alt"/g) || []).length, 1);
+  const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(ids.length, new Set(ids).size);
+  for (const [, id] of html.matchAll(/href="#([^"]+)"/g)) assert.ok(ids.includes(id), id);
 });

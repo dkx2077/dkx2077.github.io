@@ -8,6 +8,8 @@ import { el, G, R, P, C, T, shape, stroke, set, f1, mod, wrapSigned, lerp, clamp
 export const W = 6400; // one lap of the road, in real (depth 1) units
 export const HORIZON = 470;
 export const CROSSING_X = 1000;
+export const WARNING_X = 2300;
+export const PEDAL_LAMP_X = 2000;
 export const depth = (y) => (y - HORIZON) / 420; // 1 at y = 890, about the middle of the near lanes
 
 const KEYS = ['skyA', 'skyB', 'sea1', 'sea2', 'sea3', 'foam', 'sand', 'prom', 'promLine', 'rail', 'verge', 'road', 'paint', 'curb', 'apron', 'apronD', 'hill', 'cloud', 'title', 'onSky', 'sun'];
@@ -38,11 +40,17 @@ export const contrast = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(
 
 // The words that stand on the sky are dark by day and pale by night. Mixed half and half they would be grey on a
 // half-lit sky, which nobody can read, so between a dark colour and a pale one there is nothing in between: they keep
-// whichever of the two reads better against the sky behind them, and the stylesheet fades the change-over.
+// whichever of the two reads better against the sky behind them, including during the change-over.
 // For each: how far down the sky it stands (the name low, the top bar high), and how much a pale colour is preferred
 // to a dark one of the same contrast. Dark letters on a dim sky read worse than the ratio says, and the name is big
 // enough to glow at a contrast that would be too little for small print.
 const WORDS = { title: [0.75, 1.5], onSky: [0.15, 1] };
+
+// At twilight neither end of a palette transition may have sufficient contrast.
+function readable(ink, ground, minimum) {
+  if (contrast(ink, ground) >= minimum) return ink;
+  return contrast('#000000', ground) > contrast('#ffffff', ground) ? '#000000' : '#ffffff';
+}
 
 export function paletteAt(hour) {
   const h = mod(hour, 24);
@@ -59,10 +67,14 @@ export function paletteAt(hour) {
     const score = (c) => contrast(c, sky) * (lum(c) > 0.5 ? glow : 1);
     out[k] = score(ca) >= score(cb) ? ca : cb;
   }
+  out.veil = lerp(EXTRA[a][0], EXTRA[b][0], t);
+  out.onSky = readable(out.onSky, mix(out.skyA, out.skyB, WORDS.onSky[0]), 4.5);
+  out.title = readable(out.title, mix(out.skyA, out.skyB, WORDS.title[0]), 3);
+  const apron = mix(out.apron, '#101a4d', out.veil);
+  out.onApron = readable(out.veil > 0.13 ? '#ffffff' : '#16204a', apron, 4.5);
   // Pale words carry a halo of the sky's own colour: unseen on the sky, it keeps a cloud of nearly their colour from
   // swallowing them (a peach cloud at dusk). Dark words need none, and on a white cloud or the sun it would only smudge.
   out.halo = lum(out.onSky) > 0.5 ? out.skyA : 'transparent';
-  out.veil = lerp(EXTRA[a][0], EXTRA[b][0], t);
   out.lights = lerp(EXTRA[a][1], EXTRA[b][1], t);
   out.stars = lerp(EXTRA[a][2], EXTRA[b][2], t);
   out.phase = out.veil > 0.13 ? 'night' : 'day';
@@ -268,11 +280,11 @@ export function buildScenery(L, skySvg) {
     for (let x = 0; x < W; x += 320) d += `M${f1(x * p)} 658V${f1(658 - 172 * p)}`;
     P(t, d, { class: 's-rail', 'stroke-width': 3, fill: 'none', 'stroke-linecap': 'round' });
   });
-  const LAMPS = [400, 2000, 3600, 5200];
+  const LAMPS = [400, PEDAL_LAMP_X, 3600, 5200];
   beach[3] = band(L.land, 662, (t, p, put) => {
     for (const x of LAMPS) put(x, 'lamp');
     // bunting strung between two pairs of posts
-    [[400, 2000], [3600, 5200]].forEach(([a, b]) => {
+    [[400, PEDAL_LAMP_X], [3600, 5200]].forEach(([a, b]) => {
       const x0 = a * p, x1 = b * p, y0 = 662 - 440 * p, sag = 44;
       stroke(t, `M${f1(x0)} ${f1(y0)}Q${f1((x0 + x1) / 2)} ${f1(y0 + sag * 2)} ${f1(x1)} ${f1(y0)}`, INK, 1.4);
       for (let n = 1; n < 18; n++) {
@@ -298,7 +310,7 @@ export function buildScenery(L, skySvg) {
   /* ------------------------------------------ verge signs, road, near kerb */
   const signs = band(L.mid, 738, (t, p, put) => {
     put(CROSSING_X - 330, 'nameplate');
-    put(2300, 'warning');
+    put(WARNING_X, 'warning');
     put(4380, 'cycleway');
   });
   slab(L.mid, 734, 240, 'c-road');
@@ -383,6 +395,7 @@ export function buildScenery(L, skySvg) {
     root.style.setProperty('--lights', pal.lights.toFixed(3));
     root.style.setProperty('--stars', pal.stars.toFixed(3));
     root.style.setProperty('--halo', pal.halo);
+    root.style.setProperty('--onApron', pal.onApron);
     root.dataset.phase = pal.phase;
     return pal;
   }
@@ -432,9 +445,11 @@ export function buildScenery(L, skySvg) {
     set(sun, 'transform', `translate(${f1(view.vw * (0.1 + 0.8 * day))} ${f1(HORIZON + 70 - Math.sin(Math.PI * clamp(day, -0.1, 1.1)) * skyH * 0.82)})`);
     set(sun, 'display', day > -0.08 && day < 1.08 ? 'inline' : 'none');
     moonPos.x = view.vw * (0.14 + 0.72 * night);
-    // the moon is a door now (see main.js), so its arc tops out below the text at the top of the page
-    const rise = Math.max(140, Math.min(skyH * 0.8, skyH + 60 - ((view.roof || 0) + 52) / (view.s || 1)));
-    moonPos.y = HORIZON + 60 - Math.sin(Math.PI * clamp(night, 0, 1)) * rise;
+    // Keep the interactive crescent in open sky, including moonrise and moonset.
+    const margin = Math.max(48, 24 / view.s) + 6;
+    const high = view.top + view.roof / view.s + margin;
+    const low = Math.max(high, HORIZON - (view.nameHeight || 0) / view.s - margin);
+    moonPos.y = lerp(low, high, Math.sin(Math.PI * clamp(night, 0, 1)));
     moonPos.up = moonUp(hour);
     set(moon, 'transform', `translate(${f1(moonPos.x)} ${f1(moonPos.y)})`);
     set(moon, 'display', moonPos.up ? 'inline' : 'none');

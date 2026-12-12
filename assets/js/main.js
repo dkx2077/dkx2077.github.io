@@ -1,25 +1,29 @@
 import { createWorld, W, depth } from './scene/world.js';
 import { SPECIMENS, remix } from './scene/specimens.js';
 import { setupCrossing } from './scene/crossing.js';
+import { setupEncounters } from './scene/encounters.js';
+import { setupSeasons } from './scene/seasons.js';
+import { setupStarlight } from './scene/starlight.js';
 import { mod } from './scene/svg.js';
 import { STR, applyLang, detectLang } from './i18n.js';
 import { sfx } from './scene/audio.js';
 
-document.documentElement.classList.add('js');
 const $ = (id) => document.getElementById(id);
 const scene = $('top'), card = $('card'), hud = $('hud'), hint = $('hint'), cond = $('conditions');
-const narrow = matchMedia('(max-width: 720px)');
+const narrow = matchMedia('(max-width: 720px) and (min-height: 540px), (max-width: 540px)');
 const MARK = { y: '✓', n: '✗', h: '½', q: '?' };
 
-let lang = new URLSearchParams(location.search).get('lang') === 'zh' ? 'zh' : new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : detectLang();
-let S = applyLang(lang);
+const query = new URLSearchParams(location.search);
+const langParam = query.get('lang');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let lang = ['zh', 'en'].includes(langParam) ? langParam : detectLang();
+let S = STR[lang];
 let current = null;
 
 /* ------------------------------------------------------------------ world */
 
 const world = createWorld(scene, {
   words: () => S,
-  gulpWord: () => S.gulp,
   onSelect: showCard,
   onTrick(i) {
     if (i.def.id === 'merge') sfx.honk();
@@ -29,7 +33,7 @@ const world = createWorld(scene, {
   },
   onFed(n) {
     sfx.gulp();
-    if (S.fed[n]) toast(S.fed[n]);
+    if (S.fed[n]) announce(S.fed[n]);
   },
   onThrow() {
     sfx.toss();
@@ -39,6 +43,17 @@ const world = createWorld(scene, {
   onRing: () => sfx.bell(0, 0.8 + Math.random() * 0.5),
 });
 world.state.lang = lang;
+const preview = query.get('season');
+const setSeason = setupSeasons(world, preview);
+const season = $('c-season');
+season.value = preview === world.state.season || preview === 'newyear' ? world.state.season : '';
+season.addEventListener('change', () => {
+  setSeason(season.value);
+  const url = new URL(location.href);
+  if (season.value) url.searchParams.set('season', season.value);
+  else url.searchParams.delete('season');
+  history.replaceState(history.state, '', url);
+});
 
 const roster = [];
 const enroll = (def) => {
@@ -48,36 +63,41 @@ const enroll = (def) => {
 SPECIMENS.forEach(enroll);
 const crossing = setupCrossing(world, {
   onState(s) {
-    if (s === 'wait') toast(S.crossWait), sfx.beep(), sfx.beep(0.18);
-    else if (s === 'walk') toast(S.crossGo);
+    if (s === 'wait') announce(S.crossWait), sfx.beep(), sfx.beep(0.18);
+    else if (s === 'walk') announce(S.crossGo);
     else if (s === 'busy') toast(S.crossBusy);
   },
 });
 enroll(crossing.def);
+setupEncounters(world);
+setupStarlight(world);
 let highest = roster.length;
 
 world.cam.x = 640;
 
 /* ------------------------------------------------------------------ clock */
 
-let followClock = true;
 const themeMeta = document.querySelector('meta[name="theme-color"]');
 const clockHour = () => {
   const d = new Date();
   return d.getHours() + d.getMinutes() / 60;
 };
 function setHour(h) {
-  const pal = world.scenery.setTime(h);
+  const pal = world.setTime(h);
   document.documentElement.dataset.phase = pal.phase;
   themeMeta?.setAttribute('content', pal.skyA);
   $('c-time').value = h;
   const min = Math.round(h * 60) % 1440; // whole minutes first: 12.995 hours is 13:00, not 12:60
   $('c-time-out').textContent = `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+  $('c-time').setAttribute('aria-valuetext', $('c-time-out').textContent);
 }
-const query = new URLSearchParams(location.search);
-if (query.has('hour')) followClock = false;
-setHour(query.has('hour') ? +query.get('hour') : clockHour());
-setInterval(() => followClock && setHour(clockHour()), 60000);
+const hour = query.get('hour')?.trim();
+let followClock = !hour || !Number.isFinite(+hour);
+setHour(followClock ? clockHour() : mod(+hour, 24));
+document.addEventListener('visibilitychange', () => {
+  if (followClock && !document.hidden) setHour(clockHour());
+});
+setInterval(() => followClock && !document.hidden && setHour(clockHour()), 60000);
 $('c-time').addEventListener('input', (e) => {
   followClock = false;
   setHour(+e.target.value);
@@ -94,19 +114,33 @@ function windWord(v) {
 }
 $('c-wind').addEventListener('input', (e) => {
   world.setWind(+e.target.value);
-  $('c-wind-out').textContent = windWord(+e.target.value);
+  updateWindLabel();
 });
 
 /* -------------------------------------------------------------- overlays */
 
+function updateWindLabel() {
+  const value = windWord(+$('c-wind').value);
+  $('c-wind-out').textContent = value;
+  $('c-wind').setAttribute('aria-valuetext', value);
+}
+
 let toastTimer = 0;
+function clearToast() {
+  clearTimeout(toastTimer);
+  $('toast').classList.remove('is-on');
+  scene.classList.remove('has-toast');
+}
+function announce(text) {
+  $('say').textContent = text;
+}
 function toast(text) {
   const t = $('toast');
   t.textContent = text;
   t.classList.add('is-on');
   scene.classList.add('has-toast'); // on a phone it stands where the introduction is, and the introduction steps aside (main.css)
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.classList.remove('is-on'), scene.classList.remove('has-toast')), 2600);
+  toastTimer = setTimeout(clearToast, 2200);
 }
 
 let hintGone = false;
@@ -115,20 +149,20 @@ function dropHint() {
   hintGone = true;
   hint.classList.add('is-gone');
 }
-setTimeout(dropHint, 14000);
+setTimeout(dropHint, 8000);
 hud.addEventListener('click', dropHint); // whoever has found the controls no longer needs it
 
 function measureHud() {
   const open = !card.hidden, w = scene.clientWidth, h = scene.clientHeight;
   const px = hud.offsetHeight + 10;
-  scene.style.setProperty('--hud', hud.offsetHeight + 'px'); // the hint, the panel and the card sit just above the controls, however tall those are
+  scene.style.setProperty('--hud', hud.offsetHeight + 'px');
   world.setHud(px);
   if (!open) world.setFree(null);
-  else if (narrow.matches) world.setFree({ l: 0, r: w, t: 64, b: h - card.offsetHeight - 20 });
+  else if (narrow.matches) world.setFree({ l: 0, r: w, t: 64, b: card.offsetTop - 8 });
   else world.setFree({ l: card.offsetLeft + card.offsetWidth + 10, r: w, t: 84, b: h - px });
 }
-new ResizeObserver(measureHud).observe(hud);
-new ResizeObserver(measureHud).observe(card);
+const resize = new ResizeObserver(measureHud);
+for (const element of [scene, hud, card]) resize.observe(element);
 narrow.addEventListener('change', measureHud);
 
 // One line of the card's marking. It carries the check as a sentence and as one word: a short phone shows the word.
@@ -160,8 +194,13 @@ const li = (mark, text, short, why) => {
 };
 
 function showCard(i) {
+  const previous = current;
   current = i;
   if (!i) {
+    if (card.contains(document.activeElement)) {
+      const trigger = previous?.root;
+      (trigger?.isConnected ? trigger : world.svg).focus({ preventScroll: true });
+    }
     card.hidden = true;
     scene.classList.remove('has-card', 'tight-card');
     $('say').textContent = '';
@@ -169,9 +208,10 @@ function showCard(i) {
     return;
   }
   const d = i.def;
-  // focus stays on the rider, so the card is also read out: a screen reader would otherwise say nothing at all
-  $('say').textContent = lang === 'zh' ? `${d.name.zh}。${d.note.zh}${d.verdict.text.zh}` : `${d.name[lang]}. ${d.note[lang]} ${d.verdict.text[lang]}`;
-  $('card-no').textContent = S.no(d.no, highest);
+  // Announce the new card even when focus stays on the scene.
+  $('say').textContent = lang === 'zh' ? d.name.zh + '。' + d.note.zh : d.name.en + '. ' + d.note.en;
+  if (world.state.evalOn) $('say').textContent += ' ' + d.verdict.text[lang];
+  $('card-no').textContent = S.no(d.no);
   $('card-name').textContent = d.name[lang];
   $('card-prompt').textContent = d.prompt[lang];
   $('card-note').textContent = d.note[lang];
@@ -181,7 +221,8 @@ function showCard(i) {
   const v = $('card-verdict');
   v.textContent = d.verdict.text[lang];
   v.className = 'card-verdict ' + (d.verdict.pass === true ? 'is-pass' : d.verdict.pass === false ? 'is-fail' : 'is-na');
-  $('card-trick').textContent = d.trick[lang];
+  $('card-eval').hidden = !world.state.evalOn;
+  $('card-trick').textContent = world.state.paused ? S.tPlay : d.trick[lang];
   const a = $('card-link');
   a.hidden = !d.link;
   if (d.link) {
@@ -198,19 +239,37 @@ function showCard(i) {
   $('t-cond').setAttribute('aria-expanded', 'false');
   dropHint();
   measureHud();
+  if (i !== previous) {
+    card.scrollTop = 0;
+    if (document.activeElement === i.root && i.root.matches(':focus-visible')) $('card-name').focus({ preventScroll: true });
+  }
 }
 $('card-close').addEventListener('click', () => world.deselect());
-$('card-trick').addEventListener('click', () => current && world.trick(current));
+$('card-trick').addEventListener('click', () => {
+  if (!current) return;
+  if (world.state.paused) setPaused(false);
+  else world.trick(current);
+});
 $('card-link').addEventListener('click', () => setTimeout(() => world.deselect(), 50));
 $('card-copy').addEventListener('click', () => {
   if (!current) return;
   const d = current.def, b = d.box || [-d.w / 2, -d.h, d.w, d.h], m = 18;
   const clone = current.inner.cloneNode(true);
-  clone.querySelectorAll('.hit, .shadow').forEach((n) => n.remove());
+  // Keep text and lights self-contained. The headlight beam uses a page-level gradient.
+  const parts = current.inner.querySelectorAll('text, .lights');
+  clone.querySelectorAll('text, .lights').forEach((node, i) => {
+    const style = getComputedStyle(parts[i]);
+    node.setAttribute('opacity', style.opacity);
+    if (node.localName === 'text') {
+      node.setAttribute('fill', style.fill);
+      node.style.font = style.fontWeight + ' ' + style.fontSize + ' system-ui, sans-serif';
+    }
+  });
+  clone.querySelectorAll('.hit, .shadow, .beam').forEach((node) => node.remove());
   const esc = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b[0] - m} ${b[1] - m} ${b[2] + m * 2} ${b[3] + m * 2}" width="${(b[2] + m * 2) * 2}" height="${(b[3] + m * 2) * 2}">` +
-    `<title>${esc(d.prompt.en)}</title><style>text{font:800 18px Archivo,system-ui,sans-serif}</style>${clone.innerHTML}</svg>`;
+    `<title>${esc(d.prompt[lang])}</title>${clone.innerHTML}</svg>`;
   try {
     navigator.clipboard.writeText(svg).then(() => toast(S.copied), () => toast(S.copyFail));
   } catch {
@@ -224,21 +283,22 @@ function generate() {
   const n = ++highest;
   const def = remix((Math.random() * 2 ** 32) >>> 0, n);
   def.no = n;
-  // enter from the side it will actually travel from, which in a strong headwind is not the side it faces
   const from = world.heading(def) || Math.sign(def.v) || 1;
-  const x = world.cam.x + (-from * (world.view.vw / 2 + 170)) / depth(def.y);
+  // Even with motion disabled or a headwind, the new rider should be visible immediately.
+  world.deselect();
+  const x = world.cam.x - from * world.view.vw * 0.29 / depth(def.y);
   const inst = world.add(def, { x: mod(x, W) });
   generated.push(inst);
   if (generated.length > 10) world.remove(generated.shift());
   sfx.pop();
-  toast(S.generated(n));
+  announce(S.generated(n));
   dropHint();
 }
 const generated = [];
 $('generate').addEventListener('click', generate);
 
 function ring() {
-  toast(S.bells(world.ringAll()));
+  announce(S.bells(world.ringAll()));
 }
 $('t-bell').addEventListener('click', ring);
 
@@ -246,9 +306,10 @@ function toggleEval() {
   const b = $('t-eval'), on = b.getAttribute('aria-pressed') !== 'true';
   b.setAttribute('aria-pressed', on);
   world.setEval(on);
+  if (current) showCard(current);
   const tally = { true: 0, false: 0, null: 0 };
   for (const i of world.instances) tally[i.def.verdict.pass]++;
-  toast(on ? S.evalOn(world.instances.length, tally.true, tally.false, tally.null) : S.evalOff);
+  announce(on ? S.evalOn(tally.true, tally.false, tally.null) : S.evalOff);
 }
 $('t-eval').addEventListener('click', toggleEval);
 
@@ -258,20 +319,23 @@ $('t-cond').addEventListener('click', (e) => {
   e.currentTarget.setAttribute('aria-expanded', open);
   if (open) $('c-time').focus({ preventScroll: true });
 });
-document.addEventListener('pointerdown', (e) => {
+function closeConditionsOutside(e) {
   if (!cond.hidden && !e.target.closest('#conditions, #t-cond')) {
     cond.hidden = true;
     $('t-cond').setAttribute('aria-expanded', 'false');
   }
-});
+}
+document.addEventListener('pointerdown', closeConditionsOutside);
+document.addEventListener('focusin', closeConditionsOutside);
 cond.addEventListener('submit', (e) => e.preventDefault());
 
 $('t-sound').addEventListener('click', (e) => {
   const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
-  e.currentTarget.setAttribute('aria-pressed', on);
   sfx.enable(on);
-  if (on) sfx.bell();
-  toast(on ? S.soundOn : S.soundOff);
+  e.currentTarget.setAttribute('aria-pressed', sfx.on);
+  if (sfx.on) sfx.bell();
+  if (on && !sfx.on) toast(S.soundUnavailable);
+  else announce(sfx.on ? S.soundOn : S.soundOff);
 });
 
 function setPaused(p) {
@@ -280,6 +344,7 @@ function setPaused(p) {
   b.setAttribute('aria-label', p ? S.tPlay : S.tPause);
   b.title = p ? S.tPlay : S.tPause;
   world.setPaused(p);
+  if (current) $('card-trick').textContent = p ? S.tPlay : current.def.trick[lang];
 }
 $('t-pause').addEventListener('click', () => setPaused(!world.state.paused));
 
@@ -289,9 +354,11 @@ document.addEventListener('keydown', (e) => {
     if (!cond.hidden) (cond.hidden = true), $('t-cond').setAttribute('aria-expanded', 'false'), $('t-cond').focus();
     else if (world.selected) world.deselect();
     else if (starry) closeStarry();
+    else if (starryBusy) starryBusy = false;
     return;
   }
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input, textarea, select, button, a')) return;
+  if (e.defaultPrevented || e.repeat || e.isComposing || e.metaKey || e.ctrlKey || e.altKey ||
+      e.target.isContentEditable || e.target.closest('input, textarea, select, button, a')) return;
   if (scene.getBoundingClientRect().bottom < 120) return;
   const k = e.key.toLowerCase();
   if (k === 'b') ring();
@@ -321,7 +388,7 @@ world.tick(() => {
   if (!m.up) return;
   const [x, y] = moonPx(), d = Math.max(48, m.r * 2 * world.view.s);
   const key = `translate(${Math.round(x - d / 2)}px, ${Math.round(y - d / 2)}px)`;
-  if (key !== moonKey) {
+  if (key !== moonKey || moonBtn.style.width !== Math.round(d) + 'px') {
     moonKey = key;
     moonBtn.style.transform = key;
     moonBtn.style.width = moonBtn.style.height = Math.round(d) + 'px';
@@ -336,18 +403,23 @@ async function openStarry() {
   starryBusy = true;
   try {
     const { enterStarry } = await import('./starry/starry.js');
+    if (!starryBusy || !world.scenery.moonAt().up) return;
     starry = enterStarry({ scene, world, origin: moonPx() });
     scene.classList.add('is-starry');
     exitBtn.hidden = false;
     syncMoon();
     dropHint();
     toast(S.starryOn);
+  } catch (error) {
+    console.warn('Starry Night', error);
+    toast(S.starryFail);
   } finally {
     starryBusy = false;
   }
 }
 function closeStarry() {
   if (!starry) return;
+  clearToast();
   starry.exit(moonPx());
   starry = null;
   scene.classList.remove('is-starry');
@@ -396,7 +468,6 @@ function renderTable() {
     }),
   );
 }
-renderTable();
 
 /* --------------------------------------------------------------- language */
 
@@ -408,20 +479,65 @@ function setLang(l) {
   b.textContent = S.langButton;
   b.setAttribute('aria-label', S.langAria);
   b.lang = l === 'zh' ? 'en' : 'zh';
-  $('c-wind-out').textContent = windWord(+$('c-wind').value);
+  updateWindLabel();
+  clearToast();
+  clearEmailStatus();
   setPaused(world.state.paused);
-  renderTable();
+  if (!$('appendix').hidden) renderTable();
   if (current) showCard(current);
   syncMoon();
 }
-$('lang').addEventListener('click', () => setLang(lang === 'zh' ? 'en' : 'zh'));
+$('lang').addEventListener('click', () => {
+  setLang(lang === 'zh' ? 'en' : 'zh');
+  try {
+    localStorage.setItem('lang', lang);
+  } catch {}
+  if (query.has('lang')) {
+    const url = new URL(location.href);
+    url.searchParams.set('lang', lang);
+    history.replaceState(history.state, '', url);
+  }
+});
+
+const copyEmail = $('copy-email');
+let emailTimer;
+function clearEmailStatus() {
+  clearTimeout(emailTimer);
+  copyEmail.textContent = S.copyEmail;
+  $('email-status').textContent = '';
+}
+copyEmail.hidden = !navigator.clipboard?.writeText;
+copyEmail.addEventListener('click', async () => {
+  clearEmailStatus();
+  try {
+    await navigator.clipboard.writeText(document.querySelector('.mail a').textContent);
+    copyEmail.textContent = S.emailCopied;
+  } catch {
+    copyEmail.textContent = S.copyFail;
+  }
+  $('email-status').textContent = copyEmail.textContent;
+  emailTimer = setTimeout(clearEmailStatus, 2200);
+});
 setLang(lang);
 
 /* ------------------------------------------------------------------ start */
 
-if (matchMedia('(prefers-reduced-motion: reduce)').matches) setPaused(true);
+if (reducedMotion.matches) setPaused(true);
+reducedMotion.addEventListener('change', (e) => {
+  if (e.matches) setPaused(true);
+});
+world.svg.setAttribute('tabindex', '0');
+document.documentElement.classList.add('js');
 measureHud();
 world.start();
+// Optional links to individual vignettes leave the normal landing view unchanged.
+if (query.has('eval')) toggleEval();
+const featured = world.find(query.get('rider'));
+if (featured) {
+  world.cam.x = featured.x;
+  world.select(featured);
+  world.renderOnce();
+}
 // Links inside the page glide (main.css, html.settled). The browser's own first jump, to a section named in the
 // address, should not: the class arrives after that jump has been made.
 const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add('settled')));

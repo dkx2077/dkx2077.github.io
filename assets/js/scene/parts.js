@@ -149,12 +149,14 @@ export function bike(o = {}) {
     P(gMain, `M${f1(H1[0] + 12)} ${f1(H1[1] + 5)}l150 -34v84Z`, { class: 'beam', fill: 'url(#beamR)', opacity: 0 });
     shape(gMain, `M${f1(H1[0] + 2)} ${f1(H1[1] + 4)}l10 -3v9l-10 -2Z`, '#ffe38a', { 'stroke-width': 2.5 });
   }
-  if (o.training) {
-    for (const k of [-1, 1]) {
-      stroke(gMain, `M${pt(Rr)}L${f1(Rr[0] + k * 13)} ${-8}`, INK, 3);
-      C(gMain, Rr[0] + k * 13, -8, 6.5, { fill: '#fff', stroke: INK, 'stroke-width': 3 });
-    }
-  }
+  const stabilizers = o.training && [-1, 1].map((side) => {
+    const x = Rr[0] + side * 14;
+    const arm = stroke(gMain, `M${pt(Rr)}L${f1(x)} -9`, INK, 4);
+    const caster = G(gMain, { transform: tr(x, -9) });
+    C(caster, 0, 0, 7.5, { fill: '#fffdf7', stroke: INK, 'stroke-width': 3 });
+    stroke(caster, 'M0 0V-5', col, 3.5);
+    return { arm, caster, x };
+  });
 
   // chainring + near crank
   const ring = G(gMain, { transform: tr(BB[0], BB[1]) });
@@ -178,7 +180,7 @@ export function bike(o = {}) {
     return pedals;
   }
   update(0, 0.6);
-  return { gFar, gMain, gNear, update, pedals, basket, wr, wf, pts: { R: Rr, F, BB, S, SP: [SP[0], SP[1] - 6], H1, H2, ST, grip, r, rf, cr, wb } };
+  return { gFar, gMain, gNear, update, pedals, basket, stabilizers, wr, wf, pts: { R: Rr, F, BB, S, SP: [SP[0], SP[1] - 6], H1, H2, ST, grip, r, rf, cr, wb } };
 }
 
 /* -------------------------------------------------------------------- fish */
@@ -265,10 +267,13 @@ export function pelican(o = {}) {
   }
   const fold = shape(bodyG, ribbon([46, -44], [14, -56], [-28, -30], 14, 3), pal.body);
   stroke(bodyG, 'M30 -40Q12 -44 -6 -34', INK, 1.6, { opacity: 0.35 });
-  if (o.scarf) {
-    shape(bodyG, 'M50 -50l-26 -9l7 12Z', o.scarf, { 'stroke-width': 3 });
-    shape(bodyG, 'M46 -56Q58 -47 72 -52L73 -43Q58 -37 46 -46Z', o.scarf, { 'stroke-width': 3 });
+  let scarf;
+  function tieScarf(color) {
+    scarf = G(bodyG, { class: 'scarf' });
+    shape(scarf, 'M50 -50L8 -85L17 -70L6 -67L37 -47Z', color, { 'stroke-width': 3 });
+    shape(scarf, 'M46 -56Q58 -47 72 -52L73 -43Q58 -37 46 -46Z', color, { 'stroke-width': 3 });
   }
+  if (o.scarf) tieScarf(o.scarf);
 
   // head: bill and skull under the neck cap, face on top of it
   const headA = G(mid);
@@ -345,6 +350,10 @@ export function pelican(o = {}) {
    * footN/footF [x,y,angleDeg] · handN/handF [x,y] · flap (rad) for flight · sag, open for the bill
    */
   function pose(p) {
+    if (!o.scarf && !o.jersey) {
+      if (p.winter && !scarf) tieScarf(o.pal === 'chick' ? '#2f62e0' : '#ef4b3b');
+      if (scarf) show(scarf, !!p.winter);
+    }
     const lean = p.lean ?? 0.55;
     const c = Math.cos(lean), s = Math.sin(lean), hx = p.hip[0], hy = p.hip[1];
     const X = (v) => [hx + v[0] * c + v[1] * s, hy - v[0] * s + v[1] * c];

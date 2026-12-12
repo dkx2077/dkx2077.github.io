@@ -1,7 +1,8 @@
 // The looping world: camera, lanes, specimens, thrown fish, evaluation overlays.
 import { el, G, R, P, C, E, T, set, show, f1, clamp, lerp, mod, wrapSigned, INK } from './svg.js';
 import { fish } from './parts.js';
-import { buildScenery, W, HORIZON, depth } from './scenery.js';
+import { createTracker, detection, relation } from './tracking.js';
+import { buildScenery, W, CROSSING_X, HORIZON, depth } from './scenery.js';
 
 export { W, HORIZON, depth };
 
@@ -46,7 +47,7 @@ export function createWorld(scene, hooks = {}) {
   };
   R(svg, -6000, -6000, 20000, 12000, { class: 'veil' });
   L.glow = G(svg);
-  L.anno = G(svg, { class: 'anno-layer' });
+  L.anno = G(svg, { class: 'anno-layer', 'aria-hidden': 'true' });
 
   const scenery = buildScenery(L, skySvg);
   const view = { w: 1, h: 1, base: 1, s: 1, vw: 1000, vh: 1000, top: 0, hud: 90, roof: 0, free: null };
@@ -55,22 +56,21 @@ export function createWorld(scene, hooks = {}) {
   const instances = [];
   const fx = [];
   const tickers = [];
-  const crossing = { x: 1000, red: false, was: false, stale: false, q: { 1: 0, '-1': 0 } };
-  let selected = null, running = false, last = 0, onScreen = true, suspended = false;
+  const crossing = { x: CROSSING_X, red: false, was: false, stale: false, q: { 1: 0, '-1': 0 } };
+  let selected = null, keyboardFocus = false;
+  const still = () => state.paused || keyboardFocus;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
   /* ---------------------------------------------------------------- view */
 
-  // On a narrow screen the name is set in two lines that stand on the horizon, while the words at the top of the
-  // page hang down towards it, and on a short screen the two would meet. So the name is given whatever sky is left
-  // under the words. Where that would cost it more than a fifth of its size, the one-sentence introduction steps
-  // aside instead: the page says the same thing again directly below the scene.
-  const narrow = matchMedia('(max-width: 720px)');
+  // Leave room for a flying rider between the header and the two-line name on short phones.
+  const narrow = matchMedia('(max-width: 720px) and (min-height: 540px), (max-width: 540px)');
   function fitName(bar, horizon) {
     scene.classList.remove('no-lede');
     scene.style.removeProperty('--name-max');
     if (!bar || !narrow.matches) return;
     const full = parseFloat(getComputedStyle(monument).fontSize);
-    const fit = () => (horizon - bar.offsetHeight - 6) / 1.52; // two lines of capitals, measured up from the horizon
+    const fit = () => (horizon - bar.offsetHeight - 44) / 1.52;
     if (fit() >= full) return;
     if (fit() < full * 0.8) scene.classList.add('no-lede');
     scene.style.setProperty('--name-max', Math.max(20, Math.floor(fit())) + 'px');
@@ -92,12 +92,13 @@ export function createWorld(scene, hooks = {}) {
     scene.style.setProperty('--roof', view.roof + 'px');
     // flying lanes live in the strip of sky between the top bar and the big name
     const mr = monument.getBoundingClientRect();
-    const bandTop = top0 + (bar ? bar.offsetHeight + 8 : 80) / s;
-    const bandBot = Math.max(bandTop + 150, HORIZON - (mr.height / (cam.z || 1)) * 0.9 / s);
-    const k = clamp((bandBot - bandTop) / 290, 0.5, 0.8);
+    view.nameHeight = mr.height / cam.z;
+    const bandTop = top0 + (view.roof + 4) / s;
+    const bandBot = HORIZON - (view.nameHeight * 0.95 + 5) / s;
+    const k = clamp((bandBot - bandTop) / 300, 0.2, 0.8);
     LANES.sky.y = bandBot - 6;
     LANES.sky.k = k;
-    LANES.high.y = bandTop + (bandBot - bandTop) * 0.42;
+    LANES.high.y = bandTop + (bandBot - bandTop) * 0.52;
     LANES.high.k = k * 0.86;
     for (const i of instances) {
       if (!i.air) continue;
@@ -105,6 +106,7 @@ export function createWorld(scene, hooks = {}) {
       i.par = i.lane.k;
       i.k = i.par * (i.def.size || 1);
       i.inner.setAttribute('transform', `scale(${f1(i.k * i.face * 100) / 100} ${f1(i.k * 100) / 100})`);
+      if (state.evalOn) buildAnno(i);
     }
   }
 
@@ -120,7 +122,7 @@ export function createWorld(scene, hooks = {}) {
       // that takes: its middle anywhere in the middle two fifths of that space will do. Centring it exactly would
       // lift the whole road off the controls and, on a tall screen, leave half the picture bare sand. On a phone
       // the card lies below and the space above it is hardly bigger than the rider: there the middle is the place.
-      const i = cam.follow, fr = freeRect(), b = i.def.box || [-i.def.w / 2, -i.def.h, i.def.w, i.def.h];
+      const i = cam.follow, fr = freeRect(), b = framing(i);
       const cy = centre(i)[1], half = (b[3] * i.k * s) / 2, m = 14, H = fr.b - fr.t;
       const rest = (cy - yb + view.vh) * s; // where its middle would be, in px from the top, with the view at rest
       const lo = fr.t + m + half, hi = fr.b - m - half; // and where it has to be for all of it to show
@@ -146,14 +148,16 @@ export function createWorld(scene, hooks = {}) {
   }
 
   const freeRect = () => view.free || { l: 0, t: 70, r: view.w, b: view.h - view.hud };
-  // middle of a specimen's box in world units, relative to its anchor
+  // Some actions extend well beyond the hit area (the crossing, lamp or loose sheet).
+  const framing = ({ def: d }) => d.focusBox || d.box || [-d.w / 2, -d.h, d.w, d.h];
   const centre = (i) => {
-    const b = i.def.box || [-i.def.w / 2, -i.def.h, i.def.w, i.def.h];
+    const b = framing(i);
     return [(b[0] + b[2] / 2) * i.k * i.face, i.y + (b[1] + b[3] / 2) * i.k];
   };
   const fitZoom = (i) => {
     const fr = freeRect();
-    const z = Math.min(((fr.r - fr.l) * 0.78) / (i.def.w * i.k * view.base), ((fr.b - fr.t) * 0.8) / (i.def.h * i.k * view.base));
+    const [, , width, height] = framing(i);
+    const z = Math.min(((fr.r - fr.l) * 0.78) / (width * i.k * view.base), ((fr.b - fr.t) * 0.8) / (height * i.k * view.base));
     return clamp(z, 1, (narrow.matches ? 1.6 : 1.3) * clamp(0.92 / i.k, 1, 1.7));
   };
 
@@ -170,7 +174,7 @@ export function createWorld(scene, hooks = {}) {
     const par = lane?.air ? lane.k : depth(y);
     const k = par * (def.size || 1);
     const face = (over.v ?? def.v ?? 0) < 0 || def.face === -1 ? -1 : 1;
-    const root = G(null, { class: 'spec', 'data-spec': def.id, tabindex: 0, role: 'button', display: 'none' });
+    const root = G(null, { class: 'spec', 'data-spec': def.id, tabindex: -1, role: 'button', 'aria-controls': 'card', display: 'none' });
     const inner = G(root, { transform: `scale(${f1(k * face * 100) / 100} ${f1(k * 100) / 100})` });
     const i = {
       def, lane, air: !!lane?.air, y, par, k, face, root, inner,
@@ -196,20 +200,28 @@ export function createWorld(scene, hooks = {}) {
     instances.push(i);
     label(i);
     if (state.evalOn) buildAnno(i);
+    requestFrame();
     return i;
   }
 
   function label(i) {
     const name = i.def.name[state.lang] || i.def.name.en;
-    i.root.setAttribute('aria-label', name + '. ' + (i.def.prompt[state.lang] || i.def.prompt.en));
+    const prompt = i.def.prompt[state.lang] || i.def.prompt.en;
+    i.root.setAttribute('aria-label', name === prompt ? name : name + (state.lang === 'zh' ? '。' : '. ') + prompt);
     i.root.setAttribute('aria-expanded', selected === i); // a rider is a button that opens its card
   }
 
   function remove(i) {
+    const index = instances.indexOf(i);
+    if (index < 0) return;
+    if (document.activeElement === i.root) svg.focus({ preventScroll: true });
     i.root.remove();
     i.anno?.remove();
-    instances.splice(instances.indexOf(i), 1);
+    instances.splice(index, 1);
+    i.vis = false;
+    if (i.slot != null) crossing.stale = true;
     if (selected === i) deselect();
+    requestFrame();
   }
 
   // where a rider is trying to go right now: its cruising speed in this wind, or nothing if it is parked
@@ -234,7 +246,7 @@ export function createWorld(scene, hooks = {}) {
 
   function step(i, dt) {
     const k = i.k, size = i.def.size || 1;
-    if (!state.paused) {
+    if (!still()) {
       if (i.kickT > 0 && (i.kickT -= dt) <= 0) i.kick = 1;
       let target = aim(i);
       const d = Math.sign(target);
@@ -265,6 +277,7 @@ export function createWorld(scene, hooks = {}) {
     const vis = sx > -half && sx < view.vw + half;
     if (vis !== i.vis) {
       i.vis = vis;
+      if (!vis) i.api.onHide?.();
       show(i.root, vis);
       if (i.anno) show(i.anno, vis);
     }
@@ -277,21 +290,35 @@ export function createWorld(scene, hooks = {}) {
       i.root.classList.toggle('is-ghost', ghost);
     }
     const yy = i.y + (i.bobY || 0);
+    // The drawing has overscan. Tab stops belong only to riders actually in the viewport.
+    const [bx, by, bw, bh] = boxOf(i);
+    const inView = bx + bw / 2 >= 0 && bx + bw / 2 <= view.vw && by + bh / 2 >= view.top && by + bh / 2 <= view.top + view.vh;
+    set(i.root, 'tabindex', !ghost && (inView || selected === i) ? 0 : -1);
     set(i.root, 'transform', `translate(${f1(sx)} ${f1(yy)})`);
     if (i.anno) {
       set(i.anno, 'transform', `translate(${f1(sx)} ${f1(yy)})`);
       // The ruling stays whole at the edge of the screen: it slides along above its rider, by half its width at most,
       // instead of being cut in two there.
-      const h = i.pillHalf, dx = clamp(clamp(0, 8 + h - sx, view.vw - 8 - h - sx), -h, h);
+      const scale = i.relation ? clamp(0.85 / view.s, 1, selected ? 2 : 1.58) : 1;
+      const h = i.pillHalf * scale, dx = clamp(clamp(0, 8 + h - sx, view.vw - 8 - h - sx), -h, h);
       if (dx !== i.pillDx) (i.pillDx = dx), set(i.pill, 'transform', `translate(${f1(dx)} 0)`);
+      if (i.relation) {
+        const minY = view.top + (view.roof + 3) / view.s + 16 * scale - yy;
+        const y = Math.max(i.pillTop + 17, minY);
+        set(i.pill.firstChild, 'transform', `translate(0 ${f1(y)}) scale(${f1(scale * 100) / 100})`);
+      }
     }
-    if (!state.paused || !i.drawn) {
+    if (!still() || !i.drawn) {
       if (i.gulp > 0) {
         i.gulp = Math.max(0, i.gulp - dt * 1.25);
         i.api.gulp?.(Math.sin(Math.min(1, i.gulp) * Math.PI));
       }
       // `wind` is given from the rider's own point of view: positive at its back, negative in its face
-      i.api.update?.({ t: state.t + i.phase, dt, s: i.s, v: (i.v * i.face) / size, wind: state.wind * i.face, waiting: i.waiting });
+      i.api.update?.({
+        t: state.t + i.phase, dt, s: i.s, v: (i.v * i.face) / size, wind: state.wind * i.face,
+        waiting: i.waiting, winter: state.season === 'winter',
+        wave: i.waveAt && clamp((state.t - i.waveAt) / 1.3, 0, 1),
+      });
       i.drawn = true;
     }
   }
@@ -318,6 +345,7 @@ export function createWorld(scene, hooks = {}) {
   // hides them too. Everything a rider gives off is also as small as the rider is far. Words stay full size, and
   // words and notes float over everything: a sound is not hidden by a beach hut.
   function puff(x, y, kind = 'note', o = {}) {
+    if (still()) return;
     const from = o.from, k = from && kind !== 'text' ? from.k : 1;
     let node;
     if (kind === 'note') node = P(L.fx, NOTE, { fill: 'none', stroke: o.color || INK, 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
@@ -348,10 +376,13 @@ export function createWorld(scene, hooks = {}) {
           f.node.remove();
           fx.splice(n, 1);
           if (tg && tg.vis) {
-            tg.gulp = 1.25;
-            state.fed++;
-            puff(f.x, f.y - 20, 'text', { text: hooks.gulpWord?.() || 'gulp', vy: -60, ttl: 1 });
-            hooks.onFed?.(state.fed, tg);
+            const swallow = () => {
+              tg.gulp = 1.25;
+              state.fed++;
+              hooks.onFed?.(state.fed, tg);
+            };
+            if (tg.api.catchFish) tg.api.catchFish(swallow);
+            else swallow();
           } else {
             for (let j = 0; j < 4; j++) puff(f.x, f.y, 'dot', { vx: (j - 1.5) * 50, vy: -80, g: 300, ttl: 0.6, r: 5, color: '#8fd6f0' });
           }
@@ -380,22 +411,30 @@ export function createWorld(scene, hooks = {}) {
       const d = Math.hypot(b[0] - ux, b[1] - uy);
       if (d < bd) (bd = d), (best = i);
     }
+    hooks.onThrow?.();
+    if (still()) {
+      if (best) {
+        state.fed++;
+        hooks.onFed?.(state.fed, best);
+      }
+      return;
+    }
     const node = fish(L.fx);
     const end = best ? toView(best, best.api.beak()) : [ux + 40, Math.max(uy + 200, 880)];
     fx.push({ node, fish: true, from: [ux, uy], end, target: best, x: ux, y: uy, life: 0, ttl: best ? clamp(bd / 620, 0.55, 1.1) : 0.8 });
-    hooks.onThrow?.();
   }
 
   function ringAll() {
     let n = 0;
     for (const i of instances) {
       if (!i.vis || i.def.noBell) continue;
-      const p = toView(i, [i.def.bell?.[0] ?? 40, i.def.bell?.[1] ?? -i.def.h * 0.62]);
+      const order = n++;
       setTimeout(() => {
-        puff(p[0], p[1], 'note', { from: i, vy: -90, vx: 20 * i.face, ttl: 1.1, color: n % 2 ? '#ef4b3b' : INK });
+        if (!onScreen || document.hidden || !i.vis) return;
+        const p = toView(i, [i.def.bell?.[0] ?? 40, i.def.bell?.[1] ?? -i.def.h * 0.62]);
+        puff(p[0], p[1], 'note', { from: i, vy: -90, vx: 20 * i.face, ttl: 1.1, color: order % 2 ? '#ef4b3b' : INK });
         hooks.onRing?.(i);
-      }, n * 70);
-      n++;
+      }, order * 70);
     }
     return n;
   }
@@ -410,23 +449,20 @@ export function createWorld(scene, hooks = {}) {
     const g = (i.anno = G(L.anno, { display: i.vis ? 'inline' : 'none' }));
     const k = i.k, lang = state.lang;
     const words = hooks.words?.() || {};
-    d.boxes.forEach((bx, n) => {
-      const [kind, x, y, w, h] = bx;
-      const x0 = (i.face < 0 ? -(x + w) : x) * k;
-      const col = kind === 'pelican' ? '#2f62e0' : kind === 'bicycle' ? '#e2562a' : '#19865f';
-      R(g, x0, y * k, w * k, h * k, { fill: 'none', stroke: col, 'stroke-width': 2.4, 'stroke-dasharray': '9 6', rx: 4, 'vector-effect': 'non-scaling-stroke' });
-      const txt = words[kind] || kind;
-      const tw = [...txt].reduce((a, ch) => a + (ch.charCodeAt(0) > 255 ? 15 : 8.4), 0) + 14;
-      R(g, x0 - 1, y * k - 21, tw, 21, { fill: col, rx: 4 });
-      T(g, x0 + 6, y * k - 5.5, txt, { class: 'anno-text', fill: '#fff' });
-    });
+    detection(i, words);
     const top = Math.min(...d.boxes.map((b) => b[2])) * k - 34;
     const pass = d.verdict.pass;
     const vt = d.verdict.short?.[lang] || (pass === true ? words.pass : pass === false ? words.fail : words.na) || '';
     const tw = [...vt].reduce((a, ch) => a + (ch.charCodeAt(0) > 255 ? 16 : 9.4), 0) + 20;
     const pill = (i.pill = G(g)); // on its own, so that it can slide (see the frame update)
-    i.pillHalf = tw / 2;
     i.pillDx = 0;
+    i.relation = d.id === 'control' || d.id === 'inversion';
+    i.pillTop = top - 24;
+    if (i.relation) {
+      i.pillHalf = relation(pill, d.id === 'inversion', words, lang);
+      return;
+    }
+    i.pillHalf = tw / 2;
     R(pill, -tw / 2, top - 24, tw, 25, { fill: pass === true ? '#19865f' : pass === false ? '#d6392b' : '#55608a', rx: 12.5 });
     T(pill, 0, top - 6.5, vt, { class: 'anno-text anno-verdict', fill: '#fff', 'text-anchor': 'middle' });
   }
@@ -435,7 +471,11 @@ export function createWorld(scene, hooks = {}) {
     state.evalOn = on;
     svg.classList.toggle('eval', on);
     if (on) for (const i of instances) buildAnno(i);
-    else for (const i of instances) i.anno?.remove(), (i.anno = null);
+    else for (const i of instances) {
+      i.anno?.remove();
+      i.anno = i.pill = i.labels = i.frame = i.search = null;
+    }
+    requestFrame();
   }
 
   /* ----------------------------------------------------------- selection */
@@ -449,8 +489,9 @@ export function createWorld(scene, hooks = {}) {
     cam.follow = i;
     cam.vx = 0;
     cam.zt = fitZoom(i);
-    if (o.trick !== false) trick(i);
+    if (o.trick) trick(i);
     hooks.onSelect?.(i);
+    requestFrame();
   }
   function deselect() {
     if (!selected) return;
@@ -461,18 +502,27 @@ export function createWorld(scene, hooks = {}) {
     cam.follow = null;
     cam.zt = 1;
     hooks.onSelect?.(null);
+    requestFrame();
   }
   function trick(i) {
+    if (state.paused) return;
     i.api.trick?.();
     hooks.onTrick?.(i);
+    requestFrame();
   }
 
   /* --------------------------------------------------------------- input */
 
   let drag = null;
+  const activate = (hit) => {
+    const i = instances.find((n) => n.root === hit);
+    if (i) selected === i ? trick(i) : select(i);
+  };
   svg.addEventListener('pointerdown', (e) => {
-    if (e.button) return;
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, t: performance.now(), moved: false, v: 0, target: e.target };
+    if (e.button || !e.isPrimary) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, t: e.timeStamp, moved: false, v: 0, target: e.target };
+    // Keep the release even if a mouse leaves the scene before crossing the drag threshold.
+    svg.setPointerCapture(e.pointerId);
   });
   svg.addEventListener('pointermove', (e) => {
     if (!drag || drag.id !== e.pointerId) return;
@@ -480,15 +530,17 @@ export function createWorld(scene, hooks = {}) {
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 7) {
       if (Math.abs(e.clientY - drag.y) > Math.abs(e.clientX - drag.x) * 1.4 && e.pointerType !== 'mouse') return (drag = null);
       drag.moved = true;
-      try { svg.setPointerCapture(e.pointerId); } catch {}
+      cam.vx = 0;
       svg.classList.add('is-dragging');
       if (cam.follow) deselect();
       hooks.onPan?.();
     }
     if (drag.moved) {
       cam.x -= dx / view.s;
-      drag.v = lerp(drag.v, -dx / view.s / 0.016, 0.35);
+      drag.v = lerp(drag.v, -dx / view.s / Math.max(0.008, (e.timeStamp - drag.t) / 1000), 0.35);
+      drag.t = e.timeStamp;
       drag.lx = e.clientX;
+      requestFrame();
     }
   });
   const endDrag = (e) => {
@@ -496,102 +548,121 @@ export function createWorld(scene, hooks = {}) {
     const d = drag;
     drag = null;
     svg.classList.remove('is-dragging');
+    if (e.type !== 'pointerup') return;
     if (d.moved) {
-      cam.vx = clamp(d.v, -2600, 2600);
+      if (!still() && !reducedMotion.matches && e.timeStamp - d.t < 90) cam.vx = clamp(d.v, -2600, 2600);
       return;
     }
-    if (e.type === 'pointercancel') return;
     const hit = d.target.closest?.('.spec');
-    if (hit) {
-      const i = instances.find((n) => n.root === hit);
-      if (i) return selected === i ? trick(i) : select(i);
-    }
+    if (hit) return activate(hit);
     const [ux, uy] = toUnits(e.clientX, e.clientY);
     if (api.onEmptyTap?.(ux, uy)) return; // someone else has a use for a tap on nothing
     throwFish(ux, uy);
   };
   svg.addEventListener('pointerup', endDrag);
   svg.addEventListener('pointercancel', endDrag);
+  svg.addEventListener('lostpointercapture', endDrag);
+  // Assistive technology can issue a click without a preceding pointer gesture.
+  svg.addEventListener('click', (e) => {
+    if (e.detail === 0) activate(e.target.closest?.('.spec'));
+  });
   svg.addEventListener('wheel', (e) => {
-    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+    if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
       e.preventDefault();
       if (cam.follow) deselect();
+      cam.vx = 0;
       cam.x += e.deltaX / view.s;
+      hooks.onPan?.();
+      requestFrame();
     }
   }, { passive: false });
   svg.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     const hit = e.target.closest?.('.spec');
     if (hit && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
-      const i = instances.find((n) => n.root === hit);
-      if (i) selected === i ? trick(i) : select(i);
+      if (!e.repeat) activate(hit);
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       if (cam.follow) deselect();
-      cam.vx = (e.key === 'ArrowLeft' ? -1 : 1) * 900;
-    } else if (e.key === 'Escape') deselect();
+      if (hit) svg.focus({ preventScroll: true });
+      const dir = e.key === 'ArrowLeft' ? -1 : 1;
+      if (still() || reducedMotion.matches) cam.x += dir * view.vw / 4;
+      else cam.vx = dir * 900;
+      hooks.onPan?.();
+      requestFrame();
+    }
   });
-  // keyboard focus brings an off-screen rider into view
-  svg.addEventListener('focusin', (e) => {
-    const hit = e.target.closest?.('.spec');
-    if (!hit || !hit.matches(':focus-visible')) return;
-    const i = instances.find((n) => n.root === hit);
-    if (i && i !== selected) select(i, { trick: false });
-  });
+  // Hold the frame while tabbing. Focus must not open a card or ride off the edge.
+  function focusChanged(e) {
+    keyboardFocus = e.type === 'focusin' && e.target.matches('.spec:focus-visible');
+    if (keyboardFocus) cam.vx = 0;
+    requestFrame();
+  }
+  svg.addEventListener('focusin', focusChanged);
+  svg.addEventListener('focusout', focusChanged);
 
   /* ---------------------------------------------------------------- loop */
 
   // One whole step of the world: clock, wind, camera, scenery, riders, effects. Our own loop takes it once a
   // frame; another renderer (the painted version) can take it at its own pace through headless().
   function advance(dt) {
-    if (!state.paused) state.t += dt;
-    state.wind = lerp(state.wind, state.windT, 1 - Math.exp(-dt * 2.5));
+    if (still()) dt = 0;
+    state.t += dt;
+    const snap = !dt || reducedMotion.matches;
+    state.wind = snap ? state.windT : lerp(state.wind, state.windT, 1 - Math.exp(-dt * 2.5));
+    cam.z = snap ? cam.zt : lerp(cam.z, cam.zt, 1 - Math.exp(-dt * 4.5));
     if (cam.follow) {
       const i = cam.follow;
       const fr = freeRect();
-      const aim = ((fr.l + fr.r) / 2 - view.w / 2) / view.s - centre(i)[0];
-      cam.x += (wrapSigned(i.x - cam.x, W) - aim / i.par) * (1 - Math.exp(-dt * 4.5));
+      const aim = ((fr.l + fr.r) / 2 - view.w / 2) / (view.base * cam.z) - centre(i)[0];
+      cam.x += (wrapSigned(i.x - cam.x, W) - aim / i.par) * (snap ? 1 : 1 - Math.exp(-dt * 4.5));
     } else if (cam.vx) {
       cam.x += cam.vx * dt;
       cam.vx *= Math.exp(-dt * 3.2);
       if (Math.abs(cam.vx) < 2) cam.vx = 0;
     }
-    cam.z = lerp(cam.z, cam.zt, 1 - Math.exp(-dt * 4.5));
-    applyView(dt);
-    scenery.update(state.t, cam, view, state.paused ? 0 : dt, state.wind);
+    applyView(snap ? 0 : dt);
+    scenery.update(state.t, cam, view, dt, state.wind);
     if (crossing.red !== crossing.was || crossing.stale) {
       crossing.was = crossing.red;
       crossing.stale = false;
       marshal();
     }
     for (const i of instances) step(i, dt);
-    for (const fn of tickers) fn(state, state.paused ? 0 : dt);
-    stepFx(dt);
+    for (const fn of tickers) fn(state, dt);
+    track();
+    if (dt) stepFx(dt);
   }
 
+  // One scheduler for both renderers. While paused, input or layout changes request a single redraw.
+  let started = false, suspended = false, onScreen = true, renderer = null, raf = null, last = null;
   function frame(now) {
-    if (!running) return;
-    const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
+    raf = null;
+    const dt = last === null ? 0.016 : Math.max(0, (now - last) / 1000);
     last = now;
-    advance(dt);
-    requestAnimationFrame(frame);
+    if (renderer) renderer(Math.min(0.25, dt));
+    else advance(Math.min(0.05, dt));
+    if (still()) last = null;
+    else requestFrame();
   }
-  function start() {
-    if (running || suspended || !onScreen || document.hidden) return;
-    running = true;
-    last = performance.now();
-    requestAnimationFrame(frame);
+  function requestFrame() {
+    if (started && !suspended && onScreen && !document.hidden && raf === null) raf = requestAnimationFrame(frame);
   }
-  const stop = () => (running = false);
-  document.addEventListener('visibilitychange', () => (document.hidden ? stop() : start()));
+  function stop() {
+    if (raf !== null) cancelAnimationFrame(raf);
+    raf = last = null;
+  }
+  document.addEventListener('visibilitychange', () => (document.hidden ? stop() : requestFrame()));
   new IntersectionObserver((es) => {
-    onScreen = es[0].isIntersecting;
-    onScreen ? start() : stop();
+    onScreen = es[es.length - 1].isIntersecting;
+    onScreen ? requestFrame() : stop();
   }).observe(scene);
   // the words at the top are watched as well: they wrap differently in the other language, and once the typeface arrives
   const resized = new ResizeObserver(() => {
     layout();
     applyView(0);
+    requestFrame();
   });
   resized.observe(scene);
   const topbar = scene.querySelector('.topbar');
@@ -603,52 +674,77 @@ export function createWorld(scene, hooks = {}) {
     add, remove, select, deselect, trick, throwFish, ringAll, setEval, puff, toView, toUnits,
     get selected() { return selected; },
     get fxCount() { return fx.length; },
+    get still() { return still(); },
     setHud(px) {
       if (Math.abs(px - view.hud) < 2) return;
       view.hud = px;
       layout();
+      requestFrame();
     },
     // the part of the scene (in px) not covered by the open card
     setFree(rect) {
       view.free = rect;
       if (selected) cam.zt = fitZoom(selected);
+      requestFrame();
     },
-    setWind(v) { state.windT = clamp(v, -WIND_MAX, WIND_MAX); },
+    setTime(h) {
+      const palette = scenery.setTime(h);
+      requestFrame();
+      return palette;
+    },
+    setWind(v) {
+      state.windT = clamp(v, -WIND_MAX, WIND_MAX);
+      if (still()) for (const i of instances) i.drawn = false;
+      requestFrame();
+    },
     // which way a rider built from this definition would travel in the wind as it is now: 1, -1 or 0
     heading: (def) => (def.still ? 0 : Math.sign(cruise(def.v || 0, state.windT, sailOf(def)))),
     setPaused(v) {
       state.paused = v;
+      if (v) cam.vx = 0;
       scene.classList.toggle('is-paused', v);
+      requestFrame();
     },
     setLang(l) {
       state.lang = l;
       for (const i of instances) {
         label(i);
-        i.api.lang?.(l);
+        if (i.api.lang) {
+          i.api.lang(l);
+          i.drawn = false; // remeasure the banner even when the world is paused
+        }
         if (state.evalOn) buildAnno(i);
       }
+      requestFrame();
     },
     find: (id) => instances.find((i) => i.def.id === id),
     tick: (fn) => tickers.push(fn),
     start() {
       layout();
       applyView(0);
-      start();
+      started = true;
+      requestFrame();
     },
-    // Hand the clock to another renderer: our own loop stops, and the world moves only when headless() is called.
     suspend(on) {
       suspended = on;
-      on ? stop() : start();
+      on ? stop() : requestFrame();
+    },
+    requestFrame,
+    useRenderer(draw) {
+      renderer = draw;
+      requestFrame();
+      return () => {
+        if (renderer === draw) renderer = null;
+      };
     },
     // One step of the world at somebody else's pace. Everything is kept up to date exactly as in our own loop,
     // the SVG included, so whoever is drawing can read the scene straight from it.
     headless: (dt) => advance(Math.min(dt, 0.2)),
     renderOnce() {
       layout();
-      applyView(0);
-      scenery.update(state.t, cam, view, 0, state.wind);
-      for (const i of instances) step(i, 0);
+      advance(0);
     },
   };
+  const track = createTracker(api, hooks.words || (() => ({ pelican: 'pelican' })));
   return api;
 }
