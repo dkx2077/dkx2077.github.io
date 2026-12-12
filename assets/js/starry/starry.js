@@ -5,6 +5,7 @@
 // straight from the SVG the world keeps up to date; and it takes its sky from the scene's sky: every cloud becomes
 // a whirlpool, the stars and the moon stay where they were, and the paint streams the way the wind blows.
 // The SVG stays underneath, unseen, and goes on receiving every click, drag and key press.
+import { applyTf, num, shapePath, neckEnd } from '../art/geometry.js';
 import { HORIZON, LAMP_HEAD } from '../scene/scenery.js';
 import { traceStarlight } from '../scene/starlight.js';
 
@@ -153,66 +154,6 @@ const UNSEEN = new Set(['hit', 'shadow', 'veil', 'lights', 'starlight']);
 // colours that come from a class rather than an attribute, by the palette entry they use
 const FILLS = { 'c-hill': 'hill', 'c-paint': 'paint', 'c-apronD': 'apronD' }, STROKES = { 's-rail': 'rail' };
 
-// An element's transform, parsed once for as long as the attribute stays the same, applied to two canvases.
-const TF = /(translate|rotate|scale)\(([^)]*)\)/g;
-function applyTf(n, str, c1, c2) {
-  if (n._tfs !== str) {
-    const ops = [];
-    TF.lastIndex = 0;
-    let m;
-    while ((m = TF.exec(str))) {
-      const a = m[2].trim().split(/[\s,]+/).map(Number);
-      if (m[1] === 'translate') ops.push(0, a[0], a[1] || 0, 0);
-      else if (m[1] === 'scale') ops.push(1, a[0], a.length > 1 ? a[1] : a[0], 0);
-      else ops.push(2, (a[0] * Math.PI) / 180, a[1] || 0, a[2] || 0);
-    }
-    n._tfs = str;
-    n._tfo = ops;
-  }
-  const o = n._tfo;
-  for (const c of [c1, c2]) {
-    for (let i = 0; i < o.length; i += 4) {
-      if (o[i] === 0) c.translate(o[i + 1], o[i + 2]);
-      else if (o[i] === 1) c.scale(o[i + 1], o[i + 2]);
-      else {
-        c.translate(o[i + 2], o[i + 3]);
-        c.rotate(o[i + 1]);
-        c.translate(-o[i + 2], -o[i + 3]);
-      }
-    }
-  }
-}
-const num = (n, k) => +n.getAttribute(k) || 0;
-// the outline of a shape element; a path keeps its Path2D for as long as its `d` stays the same
-function shapePath(n, tag) {
-  if (tag === 'path') {
-    const d = n.getAttribute('d');
-    if (!d) return null;
-    if (n._d !== d) (n._d = d), (n._p = new Path2D(d));
-    return n._p;
-  }
-  const p = new Path2D();
-  if (tag === 'circle') p.arc(num(n, 'cx'), num(n, 'cy'), num(n, 'r'), 0, TAU);
-  else if (tag === 'ellipse') p.ellipse(num(n, 'cx'), num(n, 'cy'), num(n, 'rx'), num(n, 'ry'), 0, 0, TAU);
-  else if (tag === 'rect') {
-    const rx = num(n, 'rx');
-    if (rx && p.roundRect) p.roundRect(num(n, 'x'), num(n, 'y'), num(n, 'width'), num(n, 'height'), rx);
-    else p.rect(num(n, 'x'), num(n, 'y'), num(n, 'width'), num(n, 'height'));
-  } else return null;
-  return p;
-}
-// The rig hides the seam between neck and head with a dashed copy of the neck: the last 28% of its curve.
-function neckEnd(d) {
-  const q = (d.match(/-?\d*\.?\d+/g) || []).map(Number);
-  if (q.length < 8) return null;
-  const t = 0.72, L = (a, b) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
-  const p1 = [q[2], q[3]], p2 = [q[4], q[5]], p3 = [q[6], q[7]];
-  const a = L([q[0], q[1]], p1), b = L(p1, p2), e = L(p2, p3), f = L(a, b), g = L(b, e), h = L(f, g);
-  const p = new Path2D();
-  p.moveTo(h[0], h[1]);
-  p.bezierCurveTo(g[0], g[1], e[0], e[1], p3[0], p3[1]);
-  return p;
-}
 // how a text element is set, as the stylesheet has it; asked once per element
 const WIDTHS = [[62.5, 'extra-condensed '], [75, 'condensed '], [87.5, 'semi-condensed '], [100, ''], [112.5, 'semi-expanded '], [125, 'expanded ']];
 function textStyle(n) {
@@ -1144,6 +1085,28 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
       }
     }
     for (let k = 0; k < 3; k++) strokes[k].flush(ctx, BRUSH[k]);
+    // Flecks of gold follow the same parabola as a thrown fish, up to the last visible dab.
+    for (const f of world.effects) {
+      if (!f.fish) continue;
+      const [x0, y0] = f.from, [x1, y1] = f.aim || f.end, peak = Math.min(y0, y1) - 150;
+      ctx.save();
+      ctx.setTransform(s * dpr, 0, 0, s * dpr, 0, -top * s * dpr);
+      ctx.lineCap = 'round';
+      for (let j = 1; j <= 12; j++) {
+        const u = f.life / f.ttl - j * 0.024;
+        if (u < 0) break;
+        const a = 1 - u, x = lerp(x0, x1, u), y = a * a * y0 + 2 * a * u * peak + u * u * y1;
+        ctx.globalAlpha = 1 - j / 13;
+        ctx.strokeStyle = j % 3 ? '#ffcf45' : '#fff8be';
+        ctx.lineWidth = 6 - j * 0.33;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + (x1 - x0) * 0.016, y + (a * (peak - y0) + u * (y1 - peak)) * 0.032);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     layLines(boil);
 
     // marks laid over the picture (the evaluation boxes) are not part of it: they go on last, as sharp as drawn

@@ -22,6 +22,7 @@ export function wheel(r, o = {}) {
     C(root, 0, 0, r - 7.4, { fill: 'none', stroke: o.rim || '#e7ecf6', 'stroke-width': 2 });
   }
   const spin = G(root);
+  root.wheel = { r, spin };
   const n = o.spokes ?? Math.max(6, Math.round(r / 4.5));
   if (o.disc) {
     P(spin, `M0 0L${r - 9} 0M0 0L${-(r - 9) * 0.5} ${(r - 9) * 0.87}M0 0L${-(r - 9) * 0.5} ${-(r - 9) * 0.87}`, { stroke: INK, 'stroke-width': 1.6, opacity: 0.35, fill: 'none' });
@@ -55,6 +56,7 @@ export function crankset(gFar, gNear, BB, cr = 19, ringParent, ringR = 10) {
   const pedF = R(gFar, -8, -2.5, 16, 5, { rx: 2, fill: INK });
   if (ringParent) C(ringParent, BB[0], BB[1], ringR, { fill: '#fff8e5', stroke: INK, 'stroke-width': 2.6 });
   const armN = G(gNear);
+  armN.crank = cr;
   stroke(armN, `M0 0L${cr} 0`, INK, 4.5);
   C(armN, 0, 0, 3.4, { fill: INK });
   const pedN = R(gNear, -8, -2.5, 16, 5, { rx: 2, fill: INK });
@@ -162,6 +164,7 @@ export function bike(o = {}) {
   const ring = G(gMain, { transform: tr(BB[0], BB[1]) });
   C(ring, 0, 0, o.ring ?? 10, { fill: '#fff8e5', stroke: INK, 'stroke-width': 2.6 });
   const armN = G(gNear);
+  armN.crank = cr;
   stroke(armN, `M0 0L${cr} 0`, INK, 4.5);
   C(armN, 0, 0, 3.4, { fill: INK });
   const pedN = R(gNear, -8, -2.5, 16, 5, { rx: 2, fill: INK });
@@ -253,6 +256,7 @@ export function pelican(o = {}) {
   // body
   const neck = limb(mid, neckW, pal.head || pal.body);
   const bodyG = G(mid);
+  bodyG.torso = true;
   shape(bodyG, 'M-4 -42L-38 -40L-30 -27L-10 -14Z', pal.body);
   E(bodyG, 28, -27, 45, 30, { fill: pal.body, stroke: INK, 'stroke-width': OW });
   P(bodyG, 'M-12 -16Q22 14 68 -14Q26 -2 -12 -16Z', { fill: pal.shade, opacity: 0.9 });
@@ -284,6 +288,7 @@ export function pelican(o = {}) {
   E(headA, 0, 0, 16, 14.5, { fill: pal.head || pal.body, stroke: INK, 'stroke-width': OW });
   const neckCap = stroke(mid, '', pal.head || pal.body, neckW - 0.4, { pathLength: 1, 'stroke-dasharray': '0 0.72 0.28 0', 'stroke-linecap': 'butt' });
   const headB = G(mid);
+  headB.face = true;
   shape(headB, 'M-11 -9q-10 -7 -16 0q7 -1 10 5Z', pal.head || pal.body, { 'stroke-width': 3 });
   E(headB, 5, -2, 8, 7, { fill: pal.patch });
   const eye = C(headB, 5, -3, 3.4, { fill: INK });
@@ -298,6 +303,7 @@ export function pelican(o = {}) {
   }
   if (o.hat && HATS[o.hat]) {
     const hg = G(headB, o.hatScale ? { transform: `scale(${o.hatScale}) translate(-1 3)` } : null);
+    hg.hat = o.hat;
     HATS[o.hat](hg, o.hatColor);
   }
 
@@ -343,6 +349,7 @@ export function pelican(o = {}) {
     const k = ik(root, a, L[0], L[1], target[3] ?? 1);
     lm.d(`M${pt(root)}L${pt(k)}L${pt(a)}`);
     set(ft, 'transform', tr(a[0], a[1], target[2] || 0));
+    return k;
   }
 
   /**
@@ -378,8 +385,10 @@ export function pelican(o = {}) {
     wing(wingN, tipN, Sh, near2, 1, 0);
     wing(wingF, null, add(Sh, [5, -3]), far2, 0.92, p.flapF != null ? 0 : 0.22);
     show(fold, !p.handN && p.flap == null);
-    leg(legN, footN, Lr, p.footN);
+    const knee = leg(legN, footN, Lr, p.footN);
     leg(legF, footF, add(Lr, [5, -2]), p.footF);
+    // Reuse the solved joints for drawings in the unrotated pose space.
+    near.joints = { hip: Lr, shoulder: Sh, neck: N0, head: H, knee, foot: p.footN, hand: p.handN };
     st.H = H;
     st.head = head;
     st.sag = sg;

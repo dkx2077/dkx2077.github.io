@@ -19,12 +19,48 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let lang = ['zh', 'en'].includes(langParam) ? langParam : detectLang();
 let S = STR[lang];
 let current = null;
+let baselineTaps = 0, lastTap = -Infinity;
+function tapBaseline(i) {
+  const now = performance.now();
+  baselineTaps = now - lastTap < 2800 ? baselineTaps + 1 : 1;
+  lastTap = now;
+  if (baselineTaps < 3) return;
+  baselineTaps = 0;
+  openArt('pixel', [i.sx / world.view.vw, (i.y - i.k * 120 - world.view.top) / world.view.vh]);
+}
 
 /* ------------------------------------------------------------------ world */
 
 const world = createWorld(scene, {
   words: () => S,
   onSelect: showCard,
+  onHill() {
+    if (art || starry || !world.scenery.ridgeAt().up) return false;
+    openArt('ink');
+    return true;
+  },
+  onPaper() {
+    if (art || starry || loading || starryBusy) return false;
+    openArt('sketch');
+    return true;
+  },
+  onInspect() {
+    if (art || starry || loading || starryBusy) return false;
+    openArt('blueprint');
+    return true;
+  },
+  onActivate(i) {
+    if (art || starry || loading || starryBusy) return false;
+    if (i.def.id === 'baseline') tapBaseline(i);
+    else baselineTaps = 0;
+    const wave = i.def.id === 'ood' && Math.abs(world.state.windT) >= 1.7;
+    if (wave || i.def.id === 'legacy') {
+      world.trick(i);
+      openArt(wave ? 'ukiyo' : 'silent');
+      return true;
+    }
+    return false;
+  },
   onTrick(i) {
     if (i.def.id === 'merge') sfx.honk();
     else if (i.def.id === 'crossing') sfx.beep();
@@ -247,6 +283,7 @@ function showCard(i) {
 $('card-close').addEventListener('click', () => world.deselect());
 $('card-trick').addEventListener('click', () => {
   if (!current) return;
+  if (current.def.id === 'baseline' && !art) tapBaseline(current);
   if (world.state.paused) setPaused(false);
   else world.trick(current);
 });
@@ -353,6 +390,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (!cond.hidden) (cond.hidden = true), $('t-cond').setAttribute('aria-expanded', 'false'), $('t-cond').focus();
     else if (world.selected) world.deselect();
+    else if (art || loading) closeArt();
     else if (starry) closeStarry();
     else if (starryBusy) starryBusy = false;
     return;
@@ -366,13 +404,83 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'g') generate();
 }, true);
 
-/* ------------------------------------------------- the moon: Starry Night */
-
-// At night the moon is a switch. Pressing it repaints the scene, exactly as it stands, in the manner of Van Gogh's
-// Starry Night; pressing it again puts the drawing back. Nothing else changes: the same world goes on running and
-// every control keeps working. The painter is a separate module, fetched the first time the moon is pressed.
+/* -------------------------------------------------------------- paintings */
 const moonBtn = $('moon'), exitBtn = $('starry-exit');
+// Only the trigger is on the initial path. A late import cannot reopen a closed picture.
+const editions = new Map([
+  ['ukiyo', () => import('./art/ukiyo.js')],
+  ['blueprint', () => import('./art/blueprint.js')],
+  ['sketch', () => import('./art/sketch.js')],
+  ['pixel', () => import('./art/pixel.js')],
+  ['citypop', () => import('./art/citypop.js')],
+  ['silent', () => import('./art/silent.js')],
+  ['ink', () => import('./art/ink.js')],
+]);
+let art = null, loading = null;
+async function openArt(name, origin) {
+  const load = editions.get(name);
+  if (!load || starry || starryBusy || art || loading) return;
+  const request = loading = { name };
+  try {
+    const module = await load();
+    if (loading !== request) return;
+    art = module.enter(scene, world, origin);
+    sfx.edition = name;
+    cond.hidden = true;
+    $('t-cond').setAttribute('aria-expanded', 'false');
+    world.deselect();
+    clearToast();
+    dropHint();
+    exitBtn.hidden = false;
+    exitBtn.focus({ preventScroll: true });
+    world.requestFrame();
+  } catch (error) {
+    console.warn('Scene', error);
+    if (loading === request) toast(S.artFail);
+  } finally {
+    if (loading === request) loading = null;
+  }
+}
+function closeArt() {
+  loading = null;
+  if (!art) return;
+  art.exit();
+  sfx.edition = null;
+  art = null;
+  if (document.activeElement === exitBtn) world.svg.focus({ preventScroll: true });
+  exitBtn.hidden = true;
+  world.requestFrame();
+}
+Object.defineProperty(world, 'art', { get: () => art?.id ?? null });
+
 let starry = null, starryBusy = false, moonKey = '';
+// A transparent keyboard target follows the exact scene coordinates.
+function artTarget(name, location, label) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'moon-btn';
+  button.id = name;
+  button.hidden = true;
+  moonBtn.before(button);
+  button.addEventListener('click', () => { if (location().up) openArt(name); });
+  let key = '';
+  world.tick(() => {
+    const m = location(), v = world.view;
+    const x = m.x * v.s, y = (m.y - v.top) * v.s;
+    const show = m.up && !art && !starry && x > 0 && x < v.w && y > v.roof && y < v.h;
+    if (button.hidden === show) button.hidden = !show;
+    if (!show) return;
+    const d = Math.max(46, 2 * m.r * v.s);
+    const next = [x, y, d, lang].join();
+    if (next === key) return;
+    key = next;
+    button.setAttribute('aria-label', label[lang]);
+    button.style.transform = `translate(${x - d / 2}px, ${y - d / 2}px)`;
+    button.style.width = button.style.height = d + 'px';
+  });
+}
+artTarget('citypop', world.scenery.sunsetAt, { en: 'Summer sunset', zh: '夏日落日' });
+artTarget('ink', world.scenery.ridgeAt, { en: 'Misty ridge', zh: '晨雾中的山峰' });
 const moonPx = () => {
   const m = world.scenery.moonAt(), v = world.view;
   return [m.x * v.s, (m.y - v.top) * v.s];
@@ -384,7 +492,8 @@ function syncMoon() {
 world.tick(() => {
   const m = world.scenery.moonAt();
   if (starry && !m.up) closeStarry(); // the painting lasts as long as the moon does
-  if (moonBtn.hidden === m.up) moonBtn.hidden = !m.up;
+  const available = m.up && !art;
+  if (moonBtn.hidden === available) moonBtn.hidden = !available;
   if (!m.up) return;
   const [x, y] = moonPx(), d = Math.max(48, m.r * 2 * world.view.s);
   const key = `translate(${Math.round(x - d / 2)}px, ${Math.round(y - d / 2)}px)`;
@@ -399,7 +508,7 @@ for (const [ev, on] of [['pointerenter', true], ['pointerleave', false], ['focus
   moonBtn.addEventListener(ev, () => scene.classList.toggle('moon-hot', on ?? moonBtn.matches(':focus-visible')));
 
 async function openStarry() {
-  if (starry || starryBusy || !world.scenery.moonAt().up) return;
+  if (art || loading || starry || starryBusy || !world.scenery.moonAt().up) return;
   starryBusy = true;
   try {
     const { enterStarry } = await import('./starry/starry.js');
@@ -428,7 +537,7 @@ function closeStarry() {
   syncMoon();
 }
 moonBtn.addEventListener('click', () => (starry ? closeStarry() : openStarry()));
-exitBtn.addEventListener('click', closeStarry);
+exitBtn.addEventListener('click', () => art ? closeArt() : closeStarry());
 
 /* ------------------------------------------------------------------ table */
 
@@ -543,6 +652,12 @@ if (featured) {
 const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add('settled')));
 if (document.readyState === 'complete') settle();
 else addEventListener('load', settle);
-if (query.has('starry')) requestAnimationFrame(() => requestAnimationFrame(openStarry)); // for testing: opens the painted version once the moon is up
+if (query.get('wind') && Number.isFinite(+query.get('wind'))) {
+  world.setWind(+query.get('wind'));
+  $('c-wind').value = world.state.windT;
+  updateWindLabel();
+}
+if (editions.has(query.get('art'))) openArt(query.get('art'));
+else if (query.has('starry')) requestAnimationFrame(() => requestAnimationFrame(openStarry)); // for testing: opens the painted version once the moon is up
 window.pelicans = world; // for the curious: open the console
 Object.defineProperty(world, 'starry', { get: () => starry });

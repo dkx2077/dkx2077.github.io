@@ -9,7 +9,8 @@ function paperChase(world) {
   const scene = G(world.L.fx, { 'pointer-events': 'none', display: 'none', class: 'paper-chase' });
   const wing = G(scene), helper = pelican({ tips: true, hat: 'beret', hatColor: '#2f62e0' });
   wing.append(helper.far, helper.mid, helper.near);
-  const page = G(scene);
+  const page = G(scene, { class: 'loose-page', 'pointer-events': 'all' });
+  E(page, 0, 0, 40, 44, { fill: 'none' });
   shape(page, 'M-17 -23H10L17 -16V23H-17Z', '#fffdf7', { 'stroke-width': 2.2 });
   stroke(page, 'M10 -23V-16H17M-11 -10H6M-11 -4H11M-11 1H11M-11 6H3', '#283f82', 1.8);
   P(page, 'M-11 16L-5 10L0 14L10 7V16Z', { fill: '#ef4b3b' });

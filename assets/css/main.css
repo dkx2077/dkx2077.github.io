@@ -790,6 +790,41 @@ html[data-phase='night']:not(.js) .scene::after {
   }
 }
 /* The painted version sits on top of the drawn one and lets every click through to it. It opens out of the moon. */
+.scene[data-art='pixel'] .art-canvas { image-rendering: pixelated; }
+.art-canvas {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.scene:not([data-art], .is-starry) .loose-page { cursor: pointer; }
+/* Keep the SVG hit map and the original high-resolution evaluation labels above the art. */
+.scene[data-art]:not(.revealing) .art-canvas { z-index: 1; }
+.scene[data-art]:not(.revealing) :is(.sky-svg, .monument),
+.scene[data-art]:not(.revealing) .world-svg > :not(.anno-layer),
+.scene[data-art='sketch']:not(.revealing) .anno-layer { opacity: 0 !important; }
+.scene[data-art='blueprint'] .anno-layer rect[stroke='#2856c4'] { stroke: #86efff; }
+.scene[data-art='blueprint'] .anno-layer rect[stroke='#ae411c'] { stroke: #ffc181; }
+.scene[data-art] .hint { visibility: hidden; }
+.scene[data-art]:not(.has-card) .topbar {
+  color: var(--art-ink);
+  text-shadow: 0 1px 6px var(--art-paper), 0 0 3px var(--art-paper);
+}
+.scene[data-art='pixel'][data-phase='night']:not(.has-card) .topbar {
+  color: #fff9da;
+  text-shadow: 0 2px #161738;
+}
+.scene[data-art]:not(.has-card) .lang {
+  text-shadow: none;
+  color: var(--art-ink);
+  background: var(--art-paper);
+}
+.scene[data-art] .world-svg:focus-visible + .art-canvas {
+  outline: 4px solid var(--sunny);
+  outline-offset: -6px;
+}
 .starry-canvas {
   position: absolute;
   z-index: 3;
@@ -1430,6 +1465,7 @@ html[data-phase='night'] .results .mk-q { color: #a3b0de; }
     display: none !important;
   }
   .monument,
+  .scene[data-art]:not(.revealing) .monument,
   .scene.is-painted .monument {
     position: static;
     visibility: visible !important; /* even if the painted version was open, which hides the drawn name */

@@ -214,6 +214,7 @@ export function buildScenery(L, skySvg) {
   const face = G(moon, { class: 'moon-face' }); // the part that answers a hover: see the Starry Night door in main.js
   C(face, 0, 0, 120, { class: 'moon-glow', fill: 'url(#sunGlow)', opacity: 0.5 });
   P(face, 'M10 -44A46 46 0 1 0 44 22A38 38 0 1 1 10 -44Z', { fill: '#f6f1d5' });
+  const sunset = { x: 0, y: 0, r: 54, up: false };
   const moonPos = { x: 0, y: 0, r: 48, up: false };
   const cloudShape = (g, s) => {
     P(g, `M${-60 * s} 0a${26 * s} ${26 * s} 0 0 1 ${34 * s} ${-28 * s}a${34 * s} ${34 * s} 0 0 1 ${62 * s} ${-8 * s}a${26 * s} ${26 * s} 0 0 1 ${44 * s} ${36 * s}Z`, { class: 'c-cloud' });
@@ -226,6 +227,8 @@ export function buildScenery(L, skySvg) {
 
   /* ------------------------------------------------- far shore and the sea */
   R(L.far, -200, HORIZON - 2, SPAN, 800, { class: 'c-sea1' });
+  const ridge = { x: 0, y: HORIZON - 22, r: 36, up: false };
+  const peak = P(L.far, 'M-179 22Q-85 18 -38 -6L-5 -22Q0 -26 8 -22L59 1L140 22Z', { class: 'c-hill' });
   const far = tiled(L.far, 3000, (t) => {
     P(t, `M300 ${HORIZON}q120 -26 260 -18q80 -20 200 -6q110 4 160 24Z`, { class: 'c-hill' });
     P(t, `M1900 ${HORIZON}q90 -24 220 -14q120 -22 240 14Z`, { class: 'c-hill' });
@@ -412,11 +415,21 @@ export function buildScenery(L, skySvg) {
     if (leans[name] !== v) stage?.style.setProperty(name, (leans[name] = v));
   };
 
-  function update(t, cam, view, dt, wind) {
+  function update(t, cam, view, dt, wind, season) {
     const half = view.vw / 2;
     for (const b of bands) slide(b.wrap, half - mod(cam.x * b.par, b.period));
     for (const e of edges) slide(e.node, -mod(cam.x * e.par - half, e.len), e.node === foam ? Math.sin(t * 0.9) * 2.5 : 0);
-    slide(far.wrap, half - mod(cam.x * 0.03, far.period));
+    const coast = half - mod(cam.x * 0.03, far.period);
+    slide(far.wrap, coast);
+    ridge.up = hour >= 5.5 && hour <= 7.5 && Math.abs(wind) <= 0.25;
+    set(peak, 'display', ridge.up ? 'inline' : 'none');
+    if (ridge.up) {
+      // Keep the summit reachable on narrow screens, including gaps between islands.
+      const pad = Math.max(60, 28 / view.s);
+      ridge.x = [370, 775, 2100].map(x => mod(coast + x, far.period))
+        .find(x => x >= pad && x < view.vw - pad) ?? half * 0.41;
+      set(peak, 'transform', `translate(${f1(ridge.x)} ${ridge.y})`);
+    }
     // clouds go where the wind goes; in still air they keep the slow leftward drift of high weather
     const gust = Math.min(Math.abs(wind), 2.5);
     cloudX += (wind * 30 - 6 * Math.max(0, 1 - gust * 4)) * dt;
@@ -442,7 +455,15 @@ export function buildScenery(L, skySvg) {
     // sun and moon ride an arc across whatever sky is visible
     const skyH = HORIZON - view.top;
     const day = (hour - 5.5) / 13.5, night = mod(hour - 19, 24) / 10.5;
-    set(sun, 'transform', `translate(${f1(view.vw * (0.1 + 0.8 * day))} ${f1(HORIZON + 70 - Math.sin(Math.PI * clamp(day, -0.1, 1.1)) * skyH * 0.82)})`);
+    // Stretch the summer sunset so the disk clears both the lettering and the horizon.
+    const lift = season === 'summer' ? clamp((hour - 17) / 1.25, 0, 1) * clamp((19 - hour) * 4, 0, 1) : 0;
+    const skyY = HORIZON + 70 - Math.sin(Math.PI * clamp(day, -0.1, 1.1)) * skyH * 0.82;
+    const gap = Math.max(58, 25 / view.s);
+    const lastLight = Math.max(view.top + view.roof / view.s + gap, HORIZON - (view.nameHeight || 0) / view.s - gap);
+    sunset.x = view.vw * (0.1 + 0.8 * day);
+    sunset.y = lerp(skyY, Math.min(skyY, lastLight), lift);
+    sunset.up = season === 'summer' && hour >= 18.25 && hour <= 18.75;
+    set(sun, 'transform', `translate(${f1(sunset.x)} ${f1(sunset.y)})`);
     set(sun, 'display', day > -0.08 && day < 1.08 ? 'inline' : 'none');
     moonPos.x = view.vw * (0.14 + 0.72 * night);
     // Keep the interactive crescent in open sky, including moonrise and moonset.
@@ -474,5 +495,5 @@ export function buildScenery(L, skySvg) {
   };
   const leanAt = () => ({ a: leans['--lean-a'] || 0, b: leans['--lean-b'] || 0 });
 
-  return { update, setTime, clearView, moonAt: () => moonPos, cloudsAt, leanAt, stars: starAt, get hour() { return hour; }, get palette() { return pal; } };
+  return { update, setTime, clearView, moonAt: () => moonPos, sunsetAt: () => sunset, ridgeAt: () => ridge, cloudsAt, leanAt, stars: starAt, get hour() { return hour; }, get palette() { return pal; } };
 }

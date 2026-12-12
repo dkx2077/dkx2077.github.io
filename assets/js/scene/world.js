@@ -207,7 +207,8 @@ export function createWorld(scene, hooks = {}) {
   function label(i) {
     const name = i.def.name[state.lang] || i.def.name.en;
     const prompt = i.def.prompt[state.lang] || i.def.prompt.en;
-    i.root.setAttribute('aria-label', name === prompt ? name : name + (state.lang === 'zh' ? '。' : '. ') + prompt);
+    const text = name === prompt ? name : name + (state.lang === 'zh' ? '。' : '. ') + prompt;
+    i.root.setAttribute('aria-label', i.api.banner ? i.api.banner() + ' · ' + text : text);
     i.root.setAttribute('aria-expanded', selected === i); // a rider is a button that opens its card
   }
 
@@ -367,6 +368,7 @@ export function createWorld(scene, hooks = {}) {
         const u = clamp(f.life / f.ttl, 0, 1);
         let end = f.end;
         if (tg && tg.vis && tg.api.beak) end = toView(tg, tg.api.beak());
+        f.aim = end;
         const mx = (f.from[0] + end[0]) / 2, my = Math.min(f.from[1], end[1]) - 150;
         const a = 1 - u;
         f.x = a * a * f.from[0] + 2 * a * u * mx + u * u * end[0];
@@ -420,6 +422,7 @@ export function createWorld(scene, hooks = {}) {
       return;
     }
     const node = fish(L.fx);
+    node.isFeed = true;
     const end = best ? toView(best, best.api.beak()) : [ux + 40, Math.max(uy + 200, 880)];
     fx.push({ node, fish: true, from: [ux, uy], end, target: best, x: ux, y: uy, life: 0, ttl: best ? clamp(bd / 620, 0.55, 1.1) : 0.8 });
   }
@@ -514,13 +517,28 @@ export function createWorld(scene, hooks = {}) {
   /* --------------------------------------------------------------- input */
 
   let drag = null;
-  const activate = (hit) => {
+  const bikeAt = (i, x, y) => i?.def.boxes?.some(([kind, l, t, w, h]) =>
+    kind === 'bicycle' && (x == null || (x >= l && x <= l + w && y >= t && y <= t + h)));
+  const activate = (hit, hold = false) => {
     const i = instances.find((n) => n.root === hit);
-    if (i) selected === i ? trick(i) : select(i);
+    if (hold && !state.evalOn && i?.def.id === 'papers' && hooks.onPaper?.()) return;
+    if (hold && state.evalOn && bikeAt(i) && hooks.onInspect?.()) return;
+    if (i && !hooks.onActivate?.(i)) selected === i ? trick(i) : select(i);
   };
   svg.addEventListener('pointerdown', (e) => {
     if (e.button || !e.isPrimary) return;
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, t: e.timeStamp, moved: false, v: 0, target: e.target };
+    if (state.evalOn && hooks.onInspect) {
+      const i = instances.find(n => n.root === e.target.closest('.spec'));
+      const [x, y] = toUnits(e.clientX, e.clientY);
+      if (i && bikeAt(i, (x - i.sx) / (i.k * i.face), (y - i.y) / i.k)) {
+        if (e.pointerType === 'touch' && e.cancelable) e.preventDefault();
+        const press = drag;
+        press.timer = setTimeout(() => {
+          if (press === drag && !press.moved && state.evalOn) press.handled = hooks.onInspect();
+        }, 540);
+      }
+    }
     // Keep the release even if a mouse leaves the scene before crossing the drag threshold.
     svg.setPointerCapture(e.pointerId);
   });
@@ -528,6 +546,7 @@ export function createWorld(scene, hooks = {}) {
     if (!drag || drag.id !== e.pointerId) return;
     const dx = e.clientX - drag.lx;
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 7) {
+      clearTimeout(drag.timer);
       if (Math.abs(e.clientY - drag.y) > Math.abs(e.clientX - drag.x) * 1.4 && e.pointerType !== 'mouse') return (drag = null);
       drag.moved = true;
       cam.vx = 0;
@@ -548,17 +567,23 @@ export function createWorld(scene, hooks = {}) {
     const d = drag;
     drag = null;
     svg.classList.remove('is-dragging');
-    if (e.type !== 'pointerup') return;
+    clearTimeout(d.timer);
+    if (e.type !== 'pointerup' || d.handled) return;
     if (d.moved) {
       if (!still() && !reducedMotion.matches && e.timeStamp - d.t < 90) cam.vx = clamp(d.v, -2600, 2600);
       return;
     }
+    if (d.target.closest?.('.c-hill') && hooks.onHill?.()) return;
+    if (d.target.closest?.('.loose-page') && hooks.onPaper?.()) return;
     const hit = d.target.closest?.('.spec');
     if (hit) return activate(hit);
     const [ux, uy] = toUnits(e.clientX, e.clientY);
     if (api.onEmptyTap?.(ux, uy)) return; // someone else has a use for a tap on nothing
     throwFish(ux, uy);
   };
+  svg.ownerDocument?.defaultView?.addEventListener('blur', () => {
+    if (drag) endDrag({ pointerId: drag.id, type: 'blur' });
+  });
   svg.addEventListener('pointerup', endDrag);
   svg.addEventListener('pointercancel', endDrag);
   svg.addEventListener('lostpointercapture', endDrag);
@@ -581,7 +606,7 @@ export function createWorld(scene, hooks = {}) {
     const hit = e.target.closest?.('.spec');
     if (hit && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
-      if (!e.repeat) activate(hit);
+      if (!e.repeat) activate(hit, e.shiftKey);
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       if (cam.follow) deselect();
@@ -623,7 +648,7 @@ export function createWorld(scene, hooks = {}) {
       if (Math.abs(cam.vx) < 2) cam.vx = 0;
     }
     applyView(snap ? 0 : dt);
-    scenery.update(state.t, cam, view, dt, state.wind);
+    scenery.update(state.t, cam, view, dt, state.wind, state.season);
     if (crossing.red !== crossing.was || crossing.stale) {
       crossing.was = crossing.red;
       crossing.stale = false;
@@ -673,6 +698,7 @@ export function createWorld(scene, hooks = {}) {
     onEmptyTap: null,
     add, remove, select, deselect, trick, throwFish, ringAll, setEval, puff, toView, toUnits,
     get selected() { return selected; },
+    get effects() { return fx; },
     get fxCount() { return fx.length; },
     get still() { return still(); },
     setHud(px) {

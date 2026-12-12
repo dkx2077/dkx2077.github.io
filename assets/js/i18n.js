@@ -28,6 +28,7 @@ export const STR = {
     soundOn: 'Sound on', soundOff: 'Sound off', soundUnavailable: 'Sound unavailable',
     crossWait: 'Riders stopping', crossGo: 'Pelicans crossing', crossBusy: 'Crossing in use',
     moonLabel: 'Open Starry Night', moonBack: 'Exit Starry Night',
+    artFail: 'Couldn’t load scene',
     starryOn: 'Tap the sky to add a star', starryExit: 'Back to the road', starryFail: 'Couldn’t load Starry Night',
     hAbout: 'About', hEdu: 'Education', hIntern: 'Internships', hPubs: 'Publications', hAwards: 'Awards', hContact: 'Contact',
     aboutLead: 'I’m Kaixin Deng. I work on language model evaluation, multimodal understanding, and computer vision.',
@@ -66,6 +67,7 @@ export const STR = {
     soundOn: '已开启声音', soundOff: '已关闭声音', soundUnavailable: '无法播放声音',
     crossWait: '骑手正在停车', crossGo: '鹈鹕正在过街', crossBusy: '请稍候',
     moonLabel: '打开星月夜', moonBack: '退出星月夜',
+    artFail: '场景加载失败',
     starryOn: '点天空添星', starryExit: '回到公路', starryFail: '星月夜加载失败',
     hAbout: '关于', hEdu: '教育经历', hIntern: '实习经历', hPubs: '论文', hAwards: '奖项', hContact: '联系',
     aboutLead: '我是邓楷馨，研究方向是大语言模型评测、多模态理解和计算机视觉。',
@@ -74,7 +76,7 @@ export const STR = {
     hAppendix: '鹈鹕', tableCaption: '骑手评测',
     thNo: '编号', thSub: '骑手', thPel: '鹈鹕', thBike: '自行车', thRide: '骑行', thRuling: '结果', thShow: '查看', show: '查看',
     source: '源码', backTop: '回到顶部 ↑',
-    langButton: 'EN', langAria: 'Switch to English',
+    langButton: 'EN', langAria: 'EN — Switch to English',
   },
 };
 

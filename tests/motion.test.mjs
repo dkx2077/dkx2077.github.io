@@ -53,6 +53,30 @@ test('the scene and painting share one clock, idle while paused and stop off scr
   assert.equal(world.state.t, 0);
   assert.equal(frames.size, 0);
 
+  // Seasonal targets must follow time and wind even on the paused, single-frame path.
+  world.state.season = 'summer';
+  for (const [time, up] of [[18, false], [18.25, true], [18.5, true], [18.75, true], [19, false]]) {
+    world.setTime(time);
+    frame();
+    const sun = world.scenery.sunsetAt();
+    assert.equal(sun.up, up);
+    if (up) assert.ok(sun.y > world.view.top + world.view.roof / world.view.s && sun.y < 470);
+  }
+  world.state.season = 'winter';
+  world.setTime(18.5);
+  frame();
+  assert.equal(world.scenery.sunsetAt().up, false);
+  for (const [time, wind, up] of [[5.25, 0, false], [5.5, 0, true], [6, -0.25, true], [6, 0.3, false], [7.5, 0.2, true], [8, 0, false]]) {
+    world.setWind(wind);
+    world.setTime(time);
+    frame();
+    const peak = world.scenery.ridgeAt();
+    assert.equal(peak.up, up);
+    if (up) assert.ok(peak.x > 0 && peak.x < world.view.vw);
+  }
+  assert.equal(world.state.t, 0);
+  assert.equal(frames.size, 0);
+
   let painted = 0;
   const detach = world.useRenderer((dt) => { world.headless(dt); painted++; });
   frame();

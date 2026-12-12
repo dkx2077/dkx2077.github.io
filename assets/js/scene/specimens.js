@@ -786,6 +786,7 @@ export const SPECIMENS = [
       globalThis.document?.fonts?.ready.then(recut);
       const lp = pulse();
       return {
+        banner: words,
         update(f) {
           const a = lp.step(f.dt);
           const star = world.state.meteor;
