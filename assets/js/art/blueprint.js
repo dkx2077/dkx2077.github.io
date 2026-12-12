@@ -13,7 +13,7 @@ function arrow(c, x, y, dx, dy, col, w = 1.5) {
 }
 
 function back(v) {
-  const { c, w, top, h, wind, drift, t, two } = v;
+  const { c, w, top, h, wind, drift, t } = v;
   c.fillStyle = wash(c, top, top + h, '#06234f', '#094e87', '#052757');
   c.fillRect(0, top, w, h);
   for (const step of [22, 110]) {
@@ -25,7 +25,7 @@ function back(v) {
   for (let x = 0; x < w; x += 20) {
     paint(c, `M${x} 470v${x % 100 === 0 ? -17 : -6}`, null, cyan, 1.1);
   }
-  for (let y = 470; y < 728; y += 17) {
+  for (let y = 470; y < 610; y += 17) {
     const p = new Path2D();
     for (let x = 0; x <= w + 10; x += 10) {
       const k = y - 470;
@@ -40,18 +40,65 @@ function back(v) {
       else arrow(c, x, y, wind * 23, wind * Math.sin(t * 2 + x / 110 + y) * 3, '#76e4f8aa');
     }
   }
-  title(v, null, { at: two ? 0.20 : 0.86, width: 0.91, draw(b, word) {
-    const m = b.measureText(word), w = m.width / 2, cap = m.actualBoundingBoxAscent;
+  // Plot the same sun or moon as a surveyed point, with a radial dimension.
+  if (v.orb.y < 470) {
+    const { x, y, r } = v.orb;
+    c.save();
+    c.translate(x, y);
+    dot(c, 0, 0, r, '#0c4a75bb', gold, 2);
+    paint(c, `M-${r + 12} 0H${r + 12}M0 -${r + 12}V${r + 12}`, null, cyan, 1);
+    arrow(c, 0, 0, r * 0.8, r * -0.6, gold, 2);
+    c.setLineDash([7, 6]);
+    dot(c, 0, 0, r + 8, null, cyan, 1.1);
+    c.restore();
+  }
+  title(v, { draw(b, word, width, cap) {
+    const w = width / 2;
     b.fillStyle = '#09437be6';
     b.fillText(word, 0, 0);
     b.lineWidth = 2.3;
     b.strokeStyle = white;
     b.strokeText(word, 0, 0);
-    const d = cap + 16;
+    const d = cap + (v.two ? 8 : 15);
     paint(b, `M${-w - 20} 0H${w + 20}M${-w - 20} -${cap}H${w + 20}M-${w} 9V-${d + 6}M${w} 9V-${d + 6}`, null, cyan, 0.85);
     arrow(b, 0, -d, -w, 0, cyan, 1.25);
     arrow(b, 0, -d, w, 0, cyan, 1.25);
   } });
+}
+
+// The structures share the SVG's footing, roof pitch and lamp centre.
+function furniture({ c, world }, kind) {
+  if (kind === 'hut') {
+    // A section through the truss and door frame, dimensioned between the two walls.
+    paint(c, 'M0 0V-244H250V0ZM-28 -244L125 -372L278 -244Z', '#093972ef', white, 4);
+    paint(c, 'M-4 -244L125 -351L254 -244M125 -351V-244M49 -287L125 -244L201 -287M-12 -231H262', null, cyan, 2.8);
+    paint(c, 'M12 0V-230M238 0V-230M36 0V-141H111V0M48 0V-130H99V0M-10 -12H260', null, white, 3);
+    paint(c, 'M144 -136H209V-68H144ZM176 -136V-68M144 -102H209', '#155b8c', cyan, 3);
+    paint(c, 'M0 -165V-210M250 -165V-210M0 -186H88M162 -186H250M13 -192L0 -186L13 -180M237 -192L250 -186L237 -180', null, cyan, 2.6);
+    c.fillStyle = cyan;
+    c.font = '600 26px monospace';
+    c.textAlign = 'center';
+    c.fillText('250', 125, -177);
+  } else if (kind === 'parasol') {
+    // Ribs meet at the sliding ring. The dashed arc shows how far they open.
+    paint(c, 'M0 0V-357', null, white, 6);
+    paint(c, 'M-170 -262Q0 -436 170 -262Z', '#08447fc9', white, 4);
+    paint(c, 'M-102 -262Q0 -436 102 -262M0 -349V-262M-125 -262L0 -184L125 -262', null, cyan, 3);
+    dot(c, 0, -184, 7, blue, gold, 3);
+    c.setLineDash([10, 8]);
+    paint(c, 'M-170 -262A187 187 0 0 0 170 -262', null, cyan, 2.5);
+  } else if (kind === 'lamp') {
+    const pole = 'M0 0V-396Q0 -456 60 -456H106';
+    paint(c, pole, null, white, 12);
+    paint(c, pole, null, blue, 6);
+    paint(c, 'M-18 0H18M-14 -21H14M0 -358L83 -456', null, cyan, 4);
+    paint(c, 'M74 -460H146L132 -414H88Z', blue, white, 3.6);
+    dot(c, 110, -430, 10, gold);
+    c.setLineDash([9, 7]);
+    paint(c, 'M110 -478V-383M60 -430H160', null, cyan, 2.5);
+    if (world.scenery.palette.lights > 0.1) paint(c, 'M87 -414L-30 -184H250L133 -414', '#ffcf791c', gold, 2.5);
+  } else return false;
+  return true;
 }
 
 function wheel(c, { r, spin }) {
@@ -93,7 +140,9 @@ function after(v, n) {
   for (const m of marks) dot(c, m[0], m[1], 3.9, blue, gold, 1.9);
   if (!knee) return;
   // Knee positions are sampled from the actual IK solution in local space.
-  const track = n.track ??= [];
+  const tracks = v.tracks ??= new WeakMap();
+  const track = tracks.get(n) || [];
+  if (!track.length) tracks.set(n, track);
   if (!track.length || track.at(-1).t !== t) track.push({ t, knee });
   while (track.length && track[0].t < t - 1.5) track.shift();
   const path = new Path2D();
@@ -116,8 +165,12 @@ function fish({ c }, f, u, [x, y]) {
 
 export function enter(scene, world) {
   return mount(scene, world, 'blueprint', ({ c }) => ({
-    ink: white, paper: blue, letter: white, back, after, fish, texture: paper(c, 16),
-    ground: { curb: cyan, paint: '#85dfff73', apronD: '#83d4e38c' },
+    ink: white, paper: blue, letter: white, back, furniture, after, fish, texture: paper(c, 16),
+    light: gold, ground: {
+      sand: '#14609d88', prom: '#0c3d73c2', promLine: '#62c9e478', verge: '#20679c80',
+      rail: '#85cef1bb', foam: '#d6f4ff', hill: '#2583a979',
+      curb: cyan, paint: '#85dfff73', apronD: '#83d4e38c',
+    },
     color(s, outline) {
       if (outline || s === '#16204a') return white;
       if (tone(s) < 90) return blue;

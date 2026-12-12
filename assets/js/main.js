@@ -1,4 +1,5 @@
 import { createWorld, W, depth } from './scene/world.js';
+import { baselineSequence, gale, ridgeOpen, sunsetOpen } from './scene/triggers.js';
 import { SPECIMENS, remix } from './scene/specimens.js';
 import { setupCrossing } from './scene/crossing.js';
 import { setupEncounters } from './scene/encounters.js';
@@ -19,47 +20,37 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let lang = ['zh', 'en'].includes(langParam) ? langParam : detectLang();
 let S = STR[lang];
 let current = null;
-let baselineTaps = 0, lastTap = -Infinity;
-function tapBaseline(i) {
-  const now = performance.now();
-  baselineTaps = now - lastTap < 2800 ? baselineTaps + 1 : 1;
-  lastTap = now;
-  if (baselineTaps < 3) return;
-  baselineTaps = 0;
-  openArt('pixel', [i.sx / world.view.vw, (i.y - i.k * 120 - world.view.top) / world.view.vh]);
+const baseline = baselineSequence();
+let art = null, starry = null, loading = null, leaving = null;
+const available = () => !art && !starry && !loading;
+const canSeeRidge = () => ridgeOpen(world.scenery.hour, world.state.windT);
+const canSeeSunset = () => sunsetOpen(world.scenery.hour, world.state.season);
+function tapBaseline(i, point) {
+  if (!available() || !baseline.tap(point, performance.now())) return false;
+  return requestArt('pixel', [i.sx / world.view.vw, (i.y - i.k * 120 - world.view.top) / world.view.vh]);
 }
 
 /* ------------------------------------------------------------------ world */
 
 const world = createWorld(scene, {
   words: () => S,
-  onSelect: showCard,
-  onHill() {
-    if (art || starry || !world.scenery.ridgeAt().up) return false;
-    openArt('ink');
-    return true;
+  onSelect(i) {
+    if (i?.def.id !== 'baseline') baseline.reset();
+    if (!art && !starry) loading = null;
+    showCard(i);
   },
-  onPaper() {
-    if (art || starry || loading || starryBusy) return false;
-    openArt('sketch');
-    return true;
-  },
-  onInspect() {
-    if (art || starry || loading || starryBusy) return false;
-    openArt('blueprint');
-    return true;
-  },
-  onActivate(i) {
-    if (art || starry || loading || starryBusy) return false;
-    if (i.def.id === 'baseline') tapBaseline(i);
-    else baselineTaps = 0;
-    const wave = i.def.id === 'ood' && Math.abs(world.state.windT) >= 1.7;
-    if (wave || i.def.id === 'legacy') {
-      world.trick(i);
-      openArt(wave ? 'ukiyo' : 'silent');
-      return true;
-    }
-    return false;
+  onHill: () => requestArt('ink', null, canSeeRidge),
+  onPaper: () => requestArt('sketch'),
+  onInspect: () => requestArt('blueprint'),
+  repeatTap: (i, point) => available() && i.def.id === 'baseline' && baseline.follows(point, performance.now()),
+  onActivate(i, point) {
+    if (!available()) return false;
+    if (i.def.id === 'baseline') return tapBaseline(i, point);
+    baseline.reset();
+    const wave = i.def.id === 'ood' && gale(world.state.windT);
+    if (!wave && i.def.id !== 'legacy') return false;
+    world.trick(i);
+    return requestArt(wave ? 'ukiyo' : 'silent');
   },
   onTrick(i) {
     if (i.def.id === 'merge') sfx.honk();
@@ -72,10 +63,15 @@ const world = createWorld(scene, {
     if (S.fed[n]) announce(S.fed[n]);
   },
   onThrow() {
+    baseline.reset();
     sfx.toss();
     dropHint();
   },
-  onPan: dropHint,
+  onPan() {
+    baseline.reset();
+    loading = null;
+    dropHint();
+  },
   onRing: () => sfx.bell(0, 0.8 + Math.random() * 0.5),
 });
 world.state.lang = lang;
@@ -146,7 +142,7 @@ $('c-now').addEventListener('click', () => {
 // the wind has a strength and a direction; which riders it helps depends on which way they are going
 function windWord(v) {
   const a = Math.abs(v);
-  return a < 0.15 ? S.windCalm : S.windTo(a < 0.9 ? S.windBreeze : a < 1.7 ? S.windStrong : S.windGale, v > 0);
+  return a < 0.15 ? S.windCalm : S.windTo(gale(v) ? S.windGale : a < 0.9 ? S.windBreeze : S.windStrong, v > 0);
 }
 $('c-wind').addEventListener('input', (e) => {
   world.setWind(+e.target.value);
@@ -156,7 +152,8 @@ $('c-wind').addEventListener('input', (e) => {
 /* -------------------------------------------------------------- overlays */
 
 function updateWindLabel() {
-  const value = windWord(+$('c-wind').value);
+  const v = world.state.windT;
+  const value = windWord(v) + ' · ' + (v > 0 ? '+' : '') + v;
   $('c-wind-out').textContent = value;
   $('c-wind').setAttribute('aria-valuetext', value);
 }
@@ -283,14 +280,14 @@ function showCard(i) {
 $('card-close').addEventListener('click', () => world.deselect());
 $('card-trick').addEventListener('click', () => {
   if (!current) return;
-  if (current.def.id === 'baseline' && !art) tapBaseline(current);
+  if (current.def.id === 'baseline' && tapBaseline(current)) return;
   if (world.state.paused) setPaused(false);
   else world.trick(current);
 });
 $('card-link').addEventListener('click', () => setTimeout(() => world.deselect(), 50));
 $('card-copy').addEventListener('click', () => {
   if (!current) return;
-  const d = current.def, b = d.box || [-d.w / 2, -d.h, d.w, d.h], m = 18;
+  const d = current.def;
   const clone = current.inner.cloneNode(true);
   // Keep text and lights self-contained. The headlight beam uses a page-level gradient.
   const parts = current.inner.querySelectorAll('text, .lights');
@@ -303,9 +300,24 @@ $('card-copy').addEventListener('click', () => {
     }
   });
   clone.querySelectorAll('.hit, .shadow, .beam').forEach((node) => node.remove());
+  // The current pose can extend past the hit area. Measure the cleaned drawing in SVG units.
+  clone.removeAttribute('id');
+  clone.setAttribute('visibility', 'hidden');
+  let box;
+  try {
+    current.inner.ownerSVGElement.append(clone);
+    box = clone.getBBox({ stroke: true });
+  } catch {
+    box = current.inner.getBBox();
+  } finally {
+    clone.remove();
+  }
+  const pad = 18; // includes room for outlines in browsers that ignore the stroke option
+  const x = Math.floor(box.x) - pad, y = Math.floor(box.y) - pad;
+  const w = Math.ceil(box.x + box.width) + pad - x, h = Math.ceil(box.y + box.height) + pad - y;
   const esc = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
   const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b[0] - m} ${b[1] - m} ${b[2] + m * 2} ${b[3] + m * 2}" width="${(b[2] + m * 2) * 2}" height="${(b[3] + m * 2) * 2}">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${w} ${h}" width="${w * 2}" height="${h * 2}">` +
     `<title>${esc(d.prompt[lang])}</title>${clone.innerHTML}</svg>`;
   try {
     navigator.clipboard.writeText(svg).then(() => toast(S.copied), () => toast(S.copyFail));
@@ -388,15 +400,18 @@ $('t-pause').addEventListener('click', () => setPaused(!world.state.paused));
 // Listening on the way down, so that one press of Escape closes one thing: the panel, then the card, then the painting.
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (e.repeat) return;
+    world.cancelGesture();
+    baseline.reset();
+    loading = null;
     if (!cond.hidden) (cond.hidden = true), $('t-cond').setAttribute('aria-expanded', 'false'), $('t-cond').focus();
     else if (world.selected) world.deselect();
-    else if (art || loading) closeArt();
+    else if (art) closeArt();
     else if (starry) closeStarry();
-    else if (starryBusy) starryBusy = false;
     return;
   }
   if (e.defaultPrevented || e.repeat || e.isComposing || e.metaKey || e.ctrlKey || e.altKey ||
-      e.target.isContentEditable || e.target.closest('input, textarea, select, button, a')) return;
+      e.target.isContentEditable || e.target.closest('input, textarea, select, a, button:not(#starry-exit, #moon, #ink, #citypop)')) return;
   if (scene.getBoundingClientRect().bottom < 120) return;
   const k = e.key.toLowerCase();
   if (k === 'b') ring();
@@ -416,19 +431,34 @@ const editions = new Map([
   ['silent', () => import('./art/silent.js')],
   ['ink', () => import('./art/ink.js')],
 ]);
-let art = null, loading = null;
-async function openArt(name, origin) {
+function requestArt(name, origin, eligible) {
+  if (!available() || (eligible && !eligible())) return false;
+  const request = loading = { name, eligible };
+  baseline.reset();
+  openArt(request, origin);
+  return true;
+}
+function finishExit() {
+  leaving?.dispose();
+  leaving = null;
+}
+async function openArt(request, origin) {
+  const { name, eligible } = request;
   const load = editions.get(name);
-  if (!load || starry || starryBusy || art || loading) return;
-  const request = loading = { name };
   try {
     const module = await load();
-    if (loading !== request) return;
+    if (loading !== request || (eligible && !eligible())) return;
+    finishExit();
+    // Closing a card changes the camera. In still mode snap both views to that
+    // framing before the first painted frame, so no stale, zoomed frame flashes.
+    if (world.selected) {
+      world.deselect();
+      if (world.still) world.renderOnce();
+    }
     art = module.enter(scene, world, origin);
     sfx.edition = name;
     cond.hidden = true;
     $('t-cond').setAttribute('aria-expanded', 'false');
-    world.deselect();
     clearToast();
     dropHint();
     exitBtn.hidden = false;
@@ -453,16 +483,16 @@ function closeArt() {
 }
 Object.defineProperty(world, 'art', { get: () => art?.id ?? null });
 
-let starry = null, starryBusy = false, moonKey = '';
+let moonKey = '';
 // A transparent keyboard target follows the exact scene coordinates.
-function artTarget(name, location, label) {
+function artTarget(name, location, eligible, label) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'moon-btn';
   button.id = name;
   button.hidden = true;
   moonBtn.before(button);
-  button.addEventListener('click', () => { if (location().up) openArt(name); });
+  world.bindSkyButton(button, () => requestArt(name, null, eligible));
   let key = '';
   world.tick(() => {
     const m = location(), v = world.view;
@@ -479,8 +509,8 @@ function artTarget(name, location, label) {
     button.style.width = button.style.height = d + 'px';
   });
 }
-artTarget('citypop', world.scenery.sunsetAt, { en: 'Summer sunset', zh: '夏日落日' });
-artTarget('ink', world.scenery.ridgeAt, { en: 'Misty ridge', zh: '晨雾中的山峰' });
+artTarget('citypop', world.scenery.sunsetAt, canSeeSunset, { en: 'Summer sunset', zh: '夏日落日' });
+artTarget('ink', world.scenery.ridgeAt, canSeeRidge, { en: 'Misty ridge', zh: '晨雾中的山峰' });
 const moonPx = () => {
   const m = world.scenery.moonAt(), v = world.view;
   return [m.x * v.s, (m.y - v.top) * v.s];
@@ -491,9 +521,10 @@ function syncMoon() {
 }
 world.tick(() => {
   const m = world.scenery.moonAt();
+  if (loading?.eligible && !loading.eligible()) loading = null;
   if (starry && !m.up) closeStarry(); // the painting lasts as long as the moon does
-  const available = m.up && !art;
-  if (moonBtn.hidden === available) moonBtn.hidden = !available;
+  const show = m.up && !art;
+  if (moonBtn.hidden === show) moonBtn.hidden = !show;
   if (!m.up) return;
   const [x, y] = moonPx(), d = Math.max(48, m.r * 2 * world.view.s);
   const key = `translate(${Math.round(x - d / 2)}px, ${Math.round(y - d / 2)}px)`;
@@ -508,11 +539,13 @@ for (const [ev, on] of [['pointerenter', true], ['pointerleave', false], ['focus
   moonBtn.addEventListener(ev, () => scene.classList.toggle('moon-hot', on ?? moonBtn.matches(':focus-visible')));
 
 async function openStarry() {
-  if (art || loading || starry || starryBusy || !world.scenery.moonAt().up) return;
-  starryBusy = true;
+  if (!available() || !world.scenery.moonAt().up) return;
+  const request = loading = { name: 'starry', eligible: () => world.scenery.moonAt().up };
+  baseline.reset();
   try {
     const { enterStarry } = await import('./starry/starry.js');
-    if (!starryBusy || !world.scenery.moonAt().up) return;
+    if (loading !== request || !request.eligible()) return;
+    finishExit();
     starry = enterStarry({ scene, world, origin: moonPx() });
     scene.classList.add('is-starry');
     exitBtn.hidden = false;
@@ -521,22 +554,23 @@ async function openStarry() {
     toast(S.starryOn);
   } catch (error) {
     console.warn('Starry Night', error);
-    toast(S.starryFail);
+    if (loading === request) toast(S.starryFail);
   } finally {
-    starryBusy = false;
+    if (loading === request) loading = null;
   }
 }
 function closeStarry() {
   if (!starry) return;
   clearToast();
-  starry.exit(moonPx());
+  leaving = starry;
+  starry.exit(moonPx(), () => { leaving = null; });
   starry = null;
   scene.classList.remove('is-starry');
   if (document.activeElement === exitBtn && !moonBtn.hidden) moonBtn.focus({ preventScroll: true });
   exitBtn.hidden = true;
   syncMoon();
 }
-moonBtn.addEventListener('click', () => (starry ? closeStarry() : openStarry()));
+world.bindSkyButton(moonBtn, () => (starry ? closeStarry() : openStarry()));
 exitBtn.addEventListener('click', () => art ? closeArt() : closeStarry());
 
 /* ------------------------------------------------------------------ table */
@@ -631,7 +665,7 @@ setLang(lang);
 
 /* ------------------------------------------------------------------ start */
 
-if (reducedMotion.matches) setPaused(true);
+if (reducedMotion.matches || query.has('paused')) setPaused(true);
 reducedMotion.addEventListener('change', (e) => {
   if (e.matches) setPaused(true);
 });
@@ -653,11 +687,11 @@ const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => doc
 if (document.readyState === 'complete') settle();
 else addEventListener('load', settle);
 if (query.get('wind') && Number.isFinite(+query.get('wind'))) {
-  world.setWind(+query.get('wind'));
-  $('c-wind').value = world.state.windT;
+  $('c-wind').value = query.get('wind');
+  world.setWind(+$('c-wind').value);
   updateWindLabel();
 }
-if (editions.has(query.get('art'))) openArt(query.get('art'));
+if (editions.has(query.get('art'))) requestArt(query.get('art'));
 else if (query.has('starry')) requestAnimationFrame(() => requestAnimationFrame(openStarry)); // for testing: opens the painted version once the moon is up
 window.pelicans = world; // for the curious: open the console
 Object.defineProperty(world, 'starry', { get: () => starry });

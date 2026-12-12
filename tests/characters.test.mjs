@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { applyTf } from '../assets/js/art/geometry.js';
 import { SPECIMENS } from '../assets/js/scene/specimens.js';
 
 // Exercise the actual poses and SVG transforms without starting a browser or timers.
@@ -17,7 +18,8 @@ function build(t, id) {
   }
   globalThis.document = { createElementNS: make };
   t.after(() => { delete globalThis.document; });
-  const rig = SPECIMENS.find(d => d.id === id).build({ g: make(), inst: {} });
+  const world = { state: { lang: 'en' }, toView: (_, point) => point, puff() {} };
+  const rig = SPECIMENS.find(d => d.id === id).build({ g: make(), inst: { face: 1 }, world });
   let clock = 0;
   const step = (dt = 0, s = 0, wind = 0) => rig.update({ dt, t: clock += dt, s, v: 0, wind });
   function run(seconds) {
@@ -103,4 +105,61 @@ test('the courier stows the letter before swallowing and accounts for each catch
   rig.onHide();
   run(3);
   assert.equal(fed, 3);
+});
+
+// Project a point through the same SVG transform chain used by the painted renderer.
+function project(node, x, y) {
+  const chain = [];
+  for (; node; node = node.parent) if (node.attrs.transform) chain.unshift(node);
+  let dx = 0, dy = 0, angle = 0;
+  const context = {
+    rotate(a) { angle += a; },
+    translate(u, v) {
+      dx += u * Math.cos(angle) - v * Math.sin(angle);
+      dy += u * Math.sin(angle) + v * Math.cos(angle);
+    },
+  };
+  for (const n of chain) applyTf(n, n.attrs.transform, context);
+  context.translate(x, y);
+  return [dx, dy];
+}
+
+test('fish and winter breath follow the drawn bill throughout each moving pose', t => {
+  for (const id of ['control', 'unicycle', 'ood', 'peloton', 'baseline']) {
+    const { rig, nodes, step } = build(t, id);
+    const bill = id === 'baseline' ? nodes.find(n => n.attrs.fill === '#ffd400') : nodes.filter(n => n.face).at(-1);
+    rig.trick();
+    for (let i = 0; i < 60; i++) {
+      step(0.05, i * 5, i < 30 ? -2.5 : 2.5);
+      const [x, y] = id === 'baseline' ? project(bill, 42, 2) : project(bill, 50, 14);
+      const [bx, by] = rig.beak();
+      // The rig rounds SVG translations and angles to tenths.
+      assert.ok(Math.hypot(x - bx, y - by) < 0.15, id);
+    }
+  }
+});
+
+test('changing cadence after an hour of riding keeps cranks and flag continuous', t => {
+  for (const id of ['inversion', 'tandem', 'papers']) {
+    const { rig, nodes } = build(t, id);
+    const frame = (n, dt) => rig.update({ dt, t: 3600 + n / 60, s: 360000 + n * 100 / 60, v: 100, wind: 0 });
+    frame(0, 0);
+    const flag = nodes.find(n => n.attrs.d?.startsWith('M92 -166q17 '));
+    const crank = nodes.find(n => n.crank);
+    const read = () => id === 'papers' ? parseFloat(flag.attrs.d.split('q17 ')[1]) : Number(crank.attrs.transform.match(/rotate\((.+?)\)/)[1]);
+    let last = read(), peak = 0;
+    rig.trick();
+    for (let n = 1; n <= 130; n++) {
+      if (n === 48 && id === 'papers') rig.trick();
+      frame(n, 1 / 60);
+      const value = read(), delta = value - last;
+      if (flag) assert.ok(Math.abs(delta) < 4.3);
+      else assert.ok(delta > 0 && delta < (id === 'inversion' ? 21 : 7), id);
+      peak = Math.max(peak, Math.abs(delta));
+      frame(n, 0);
+      assert.equal(read(), value);
+      last = value;
+    }
+    assert.ok(peak > { inversion: 12, tandem: 5.5, papers: 2 }[id], id);
+  }
 });

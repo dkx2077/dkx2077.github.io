@@ -35,9 +35,8 @@ function back(v) {
   const { c, w, h, top, t, wind, drift, sky, two } = v, rnd = rng(354);
   c.fillStyle = wash(c, top, 470, '#5840a4', '#d454aa', '#ff7e93', '#ffbf76');
   c.fillRect(0, top, w, h);
-  const x = w * (two ? 0.63 : 0.72);
-  const r = Math.max(95, Math.min(w * 0.22, sky * 0.58));
-  const y = 477 - r * (0.36 + Math.cos(t / 9) * 0.08);
+  const { x, y } = v.orb;
+  const r = Math.max(80, Math.min(w * 0.18, sky * 0.52));
   const g = c.createRadialGradient(x, y, r * 0.8, x, y, r * 1.65);
   g.addColorStop(0, '#ffd083bb');
   g.addColorStop(1, '#ff7a9200');
@@ -46,12 +45,24 @@ function back(v) {
   c.beginPath();
   c.arc(x, y, r, 0, TAU);
   c.clip();
-  c.fillStyle = wash(c, y - r, 470, '#fff8ae', '#ffb266', '#ff5579');
+  c.fillStyle = wash(c, y - r, y + r, '#fff8ae', '#ffb266', '#ff5579');
   c.fillRect(x - r, y - r, r * 2, r * 0.53);
   for (let i = 0; i < 11; i++) {
     c.fillRect(x - r, y - r * (0.47 - i * 0.1), r * 2, r * (0.093 - i * 0.006));
   }
   c.restore();
+  for (const { x, y, r } of v.clouds) {
+    c.fillStyle = '#ffdfcb55';
+    c.fillRect(x - r, y, r * 2.3, 4);
+    c.fillStyle = '#fefdc53d';
+    c.fillRect(x - r * 0.46, y - 11, r, 6);
+  }
+  // Leave a few starbursts above the title on taller screens.
+  for (const [x, y, size] of v.world.scenery.stars) {
+    if (size > 2.58 && x < w && y > v.roof && y < (v.name?.top ?? 470) - 22) {
+      gleam(c, x, y, size * (2 + 0.8 * Math.sin(2 * t + x)));
+    }
+  }
   for (let j = 0; j < 2; j++) {
     let d = 'M-100 490';
     for (let i = -45; i <= w + 60; i += 40) {
@@ -86,27 +97,53 @@ function back(v) {
     c.fillStyle = Math.abs(xx - x) < 0.66 * r ? '#ffbb8a' : i % 2 ? '#8affe3' : '#3d67ae';
     c.fillRect(xx + 7 * Math.sin(i + t + drift), 473 + k * 142, (25 + 56 * k) * b, 1 + rnd() * 3);
   }
-  c.fillStyle = '#fe917d';
-  c.fillRect(0, 624, w, 115);
-  for (let j = 0; j < 7; j++) {
-    c.fillStyle = j < 3 ? '#ffce91' : '#de6f91';
-    c.fillRect(0, 626 + j * 15, w, 4);
-  }
   const lean = Math.sin(t * 2.4) * 0.035 + wind * 0.11;
-  palm(c, w * 0.035, 708, v.compact ? 0.86 : two ? 1.26 : 1.04, lean);
+  palm(c, w * 0.035, 708, two ? 1.26 : 1.04, lean);
   palm(c, w * 0.976, 691, two ? -0.74 : -1.19, -lean);
   if (!two) palm(c, w * 0.908, 708, -0.77, -lean);
-  title(v, null, { at: 0.18, width: 0.84, x: 0.49, size: two ? 1 : 0.93, split: true, draw(b, word) {
-    b.rotate(-0.038);
-    b.transform(1, 0, -0.24, 1, -8, 0);
-    for (const [offset, color] of [[12, ink], [7, pink], [0, white]]) {
+  title(v, { draw(b, word, width, cap) {
+    // A shallow italic around the centreline keeps the first and last letters in register.
+    b.transform(1, 0, -0.135, 1, -cap * 0.0675, 0);
+    b.lineWidth = 3;
+    b.strokeStyle = ink;
+    b.strokeText(word, 0, 0);
+    for (const [offset, color] of [[8, ink], [5, pink], [0, wash(b, -cap, 0, white, '#fffbc5', '#ffd8e9')]]) {
       b.fillStyle = color;
-      b.fillText(word, offset * 0.6, offset);
+      b.fillText(word, offset * 0.55, offset);
     }
-    const w = b.measureText(word).width / 2;
-    paint(b, `M-${w * 0.94} 36Q0 12 ${w * 1.05} 20Q${w * 0.15} 22 -${w * 0.94} 36`, mint);
-    if (word !== 'KAIXIN') gleam(b, w * 1.025, -88, 17);
+    const half = width / 2;
+    if (word === 'DENG') gleam(b, half * 0.94, -cap + 8, 13 + 4 * Math.sin(t * 3));
   } });
+}
+
+// Pastel beachfront kiosks with a wraparound marquee and recessed roller shutters.
+function furniture({ c, t }, kind, n) {
+  if (kind === 'hut') {
+    const accent = ['#86d3bf', '#93aef0', '#b7a6f7'].includes(n.children[1].getAttribute('stroke')) ? mint : pink;
+    paint(c, 'M0 0V-247L125 -370L250 -247V0Z', '#57428d', ink, 7);
+    paint(c, 'M-26 -244L125 -372L276 -244M4 -246H246', null, accent, 14);
+    paint(c, 'M30 -251H220L125 -332Z', ink);
+    for (let j = 0; j < 3; j++) paint(c, `M${80 + j * 16} ${-273 - j * 16}h${90 - j * 32}`, null, '#ffb475', 7);
+    paint(c, 'M17 -13V-185H147V-13ZM162 -185H232V0H162Z', ink, white, 5);
+    paint(c, 'M30 -171H134V-63H30Z', '#359bac');
+    for (let i = 0; i < 6; i++) paint(c, `M30 ${-163 + i * 16}h104`, null, mint, 7);
+    paint(c, 'M21 -51H146M187 -102H208M1 -8H148', null, accent, 10);
+    paint(c, 'M-16 -234H266L277 -193H-27Z', white, ink, 5);
+    for (let i = 0; i < 6; i++) paint(c, `M${i * 47 - 15} -232h24l-9 38h-24Z`, accent);
+    gleam(c, 225, -278, 9 + 6 * Math.sin(t * 4));
+  } else if (kind === 'lamp') {
+    paint(c, 'M0 0V-388Q0 -462 67 -462H147', null, ink, 14);
+    paint(c, 'M6 -9V-394Q8 -452 66 -453', null, mint, 4);
+    dot(c, 110, -431, 60, '#ffe9a136');
+    paint(c, 'M74 -454H146L134 -409H86Z', white, ink, 6);
+    paint(c, 'M86 -419H133', null, pink, 9);
+  } else if (kind === 'parasol') {
+    paint(c, 'M0 0V-356', null, ink, 8);
+    paint(c, 'M-167 -262Q0 -438 167 -262Z', mint, ink, 5);
+    paint(c, 'M-116 -264Q0 -439 116 -264Z', white);
+    paint(c, 'M-60 -264Q0 -439 60 -264Z', pink);
+  } else return false;
+  return true;
 }
 function after({ c, t }, n) {
   if (n.wheel) {
@@ -127,8 +164,9 @@ function after({ c, t }, n) {
 
 export function enter(scene, world) {
   return mount(scene, world, 'citypop', ({ c }) => ({
-    ink: white, paper: ink, back, after, texture: paper(c, 14),
-    ground: { road: '#645383', paint: '#fea4b4', curb: ink, apron: '#df629d', apronD: '#833f83' },
+    ink: white, paper: ink, back, furniture, after, texture: paper(c, 14),
+    light: mint, ground: { sand: '#ffce91', prom: '#fe917d', promLine: '#c35084', verge: '#42708d', rail: ink, hill: '#423075', foam: white,
+      road: '#645383', paint: '#fea4b4', curb: ink, apron: '#df629d', apronD: '#833f83' },
     color(s) {
       if (/^#(ef|e0|ff7|d4)/.test(s)) return pink;
       if (/^#ff[8-9a-d]/.test(s)) return '#ffb451';

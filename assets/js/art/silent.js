@@ -7,38 +7,29 @@ function back(v) {
   const rnd = rng(873);
   c.fillStyle = wash(c, top, 470, '#8c8b87', silver, white);
   c.fillRect(0, top, w, h);
-  for (let j = 0; j < 8; j++) {
-    const x = mod(rnd() * (w + 450) + v.drift * 18, w + 450) - 250;
-    const y = v.roof + rnd() * v.sky;
-    paint(c, `M${x} ${y}q15 -32 57 -29q44 -69 96 -2q44 -20 89 31Z`, '#f9f9f145');
+  const orb = v.orb;
+  if (orb.y < 470) {
+    dot(c, orb.x, orb.y, orb.r, white);
+    dot(c, orb.x, orb.y, orb.r + 6, null, '#fffcf965', 1.6);
   }
-  title(v, null, { at: two ? 0.18 : 0.82, width: two ? 0.8 : 0.87, font: 'bold 150px Georgia, serif', draw(b, word) {
-    b.fillStyle = white;
-    b.fillText(word, 3.5, 3);
-    b.fillStyle = black;
-    b.fillText(word, 0, 0);
-    const x = b.measureText(word).width / 2;
-    for (const dir of [-1, 1]) {
-      b.save();
-      b.scale(dir, 1);
-      b.translate(x + 15, -48);
-      paint(b, 'M-3 0L9 -9L21 0L9 9ZM8 -16L9 -47L11 -16ZM8 16L9 47L11 16Z', black);
-      b.restore();
-    }
-  } });
+  for (const { x, y, r } of v.clouds) {
+    c.save();
+    c.translate(x - r, y + r * 0.28);
+    c.scale(r / 121, r / 121);
+    paint(c, 'M0 0q15 -32 57 -29q44 -69 96 -2q44 -20 89 31Z', '#f9f9f170');
+    c.restore();
+  }
   c.fillStyle = wash(c, 470, 614, '#86857f', '#b5b5b0', silver);
   c.fillRect(0, 470, w, 149);
   for (let j = 0; j < 165; j++) {
     c.fillStyle = j % 4 ? '#f6f3ec9c' : '#575754aa';
     c.fillRect(rnd() * w + Math.sin(t * 2 + j) * 12, 473 + rnd() * 135, 22 + rnd() * 79, 2);
   }
-  // A pier, bandstand and rows of cast-iron balusters.
-  c.fillStyle = '#b6b3aa';
-  c.fillRect(0, 614, w, 126);
+  // A bandstand on a distant pier.
   const pier = mod(w * 0.83 - v.world.cam.x * 0.06, w + 500);
   c.save();
   c.translate(pier, 571);
-  if (!two) c.scale(0.67, 0.59);
+  c.scale(two ? 0.64 : 0.73, 0.56);
   paint(c, 'M-106 -110H106L36 -143L0 -173L-36 -143ZM-117 -100H117V-109H-117Z', black);
   paint(c, 'M0 -169V-211', null, black, 4);
   dot(c, 0, -212, 5.4, black);
@@ -48,31 +39,81 @@ function back(v) {
   paint(c, 'M-128 0H900', null, black, 12);
   for (let i = -110; i < 900; i += 58) paint(c, `M${i} 0v46m0 -1l58 -45m-58 0l58 45`, null, black, 4);
   c.restore();
-  paint(c, `M0 651H${w}M0 710H${w}`, null, '#5a5955', 6);
-  for (let x = 0; x < w; x += 41) {
-    dot(c, x, 644, 6, black);
-    paint(c, `M${x} 645v73m0 -16q30 -24 0 -42q-30 18 0 42`, null, '#484741', 4);
-  }
+  title(v, { font: 'bold 150px Georgia, serif', draw(b, word, width, cap) {
+    b.lineWidth = 6;
+    b.strokeStyle = white;
+    b.strokeText(word, 0, 0);
+    b.fillStyle = black;
+    b.fillText(word, 0, 0);
+    b.lineWidth = 1.2;
+    b.strokeStyle = silver;
+    b.strokeText(word, 0, 0);
+    if (!two || word === 'KAIXIN') return;
+    for (const dir of [-1, 1]) {
+      b.save();
+      b.scale(dir, 1);
+      b.translate(width / 2 + 22, -cap / 2);
+      paint(b, 'M0 0L13 -11L26 0L13 11ZM11 -16L13 -45L15 -16ZM11 16L13 45L15 16Z', black);
+      b.restore();
+    }
+  } });
+}
+
+// Turn-of-the-century bathing cabins, scalloped valances and gas lanterns.
+function furniture({ c }, kind) {
+  if (kind === 'hut') {
+    paint(c, 'M0 0V-250H250V0Z', white, black, 7);
+    paint(c, 'M-28 -243L125 -372L278 -243Z', '#464440', black, 7);
+    paint(c, 'M-11 -250L125 -358L261 -250ZM125 -370V-395', null, silver, 4);
+    dot(c, 125, -288, 30, silver, black, 5);
+    paint(c, 'M125 -315V-262M98 -288H153M-22 -241H272', null, black, 6);
+    paint(c, 'M71 0V-130A54 54 0 0 1 179 -130V0Z', '#56544f', black, 7);
+    paint(c, 'M88 0V-122A37 37 0 0 1 162 -122V0M87 -112H163M125 -160V-112', null, silver, 6);
+    dot(c, 152, -70, 6, white);
+    for (const x of [17, 44, 206, 233]) paint(c, `M${x} -235V-7`, null, '#797873', 9);
+    for (let x = 0; x < 250; x += 50) paint(c, `M${x} -236q25 61 50 0`, silver, black, 5);
+    paint(c, 'M-9 0H260', null, black, 9);
+  } else if (kind === 'lamp') {
+    paint(c, 'M0 0V-470M-14 -458H111V-448M0 -351Q14 -444 78 -458', null, black, 11);
+    paint(c, 'M-19 0L-7 -104H7L19 0ZM70 -444L110 -468L150 -444Z', black);
+    paint(c, 'M76 -443H144L130 -378H90Z', white, black, 7);
+    paint(c, 'M110 -442V-372M85 -375H135', null, black, 6);
+    dot(c, 0, -477, 12, silver, black, 5);
+  } else if (kind === 'parasol') {
+    paint(c, 'M0 0V-369', null, black, 7);
+    paint(c, 'M-168 -262Q0 -445 168 -262Z', white, black, 6);
+    for (let x = -168; x < 165; x += 48) paint(c, `M${x} -262Q0 -440 ${x + 48} -262q-24 48 -48 0`, black);
+  } else return false;
+  return true;
 }
 
 function before(v, n) {
   if (n.hat !== 'top') return;
   // A gust plucks the real hat off the rider. Its local arc ends back on the head.
-  if (Math.abs(v.wind) > 1 && n.flight == null && !v.world.still) {
-    n.flight = v.t;
-    n.direction = Math.sign(v.wind);
+  const hats = v.hats ??= new WeakMap();
+  let flight = hats.get(n);
+  if (!flight && Math.abs(v.wind) > 1 && !v.world.still) {
+    flight = { start: v.t, direction: Math.sign(v.wind * v.c.getTransform().a) };
+    hats.set(n, flight);
   }
-  if (n.flight == null) return;
-  const u = (v.t - n.flight) / 3.6;
+  if (!flight) return;
+  const u = (v.t - flight.start) / 3.6;
   if (u >= 1) {
-    if (u > 1.85) n.flight = null;
+    if (u > 1.85) hats.delete(n);
     return;
   }
   const arc = Math.sin(u * Math.PI);
-  v.c.translate(n.direction * 165 * arc * (1.5 - u), -arc * (110 + 15 * Math.sin(14 * u)));
-  v.c.rotate(n.direction * 2 * Math.PI * u);
+  v.c.translate(flight.direction * 165 * arc * (1.5 - u), -arc * (110 + 15 * Math.sin(14 * u)));
+  v.c.rotate(flight.direction * 2 * Math.PI * u);
 }
 function after({ c, t }, n) {
+  if (n.wheel) {
+    // Whitewall tyres with the open spokes of an early roadster.
+    const { r } = n.wheel;
+    dot(c, 0, 0, r - 6, null, white, 4);
+    dot(c, 0, 0, r - 9, null, black, 1.8);
+    dot(c, 0, 0, 5, silver, black, 2);
+  }
   if (!n.face || mod(t + 1.5, 9.5) > 0.88) return;
   // A quick double take towards the camera.
   dot(c, -3, -3, 5.6, white, black, 1.5);
@@ -118,10 +159,11 @@ export function enter(scene, world) {
   return mount(scene, world, 'silent', ({ c }) => {
     const frames = [81, 41, 176, 17].map(seed => paper(c, 29, false, seed));
     return {
-      ink: black, paper: silver, back, before, after, fps: 17, signal: false,
+      ink: black, paper: silver, back, furniture, before, after, fps: 17, signal: false,
       hold: t => mod(t, 8.5) > 8.39,
       front(v) { front(v); this.texture = frames[Math.floor(v.t * 17) % frames.length]; },
-      ground: { road: '#989795', curb: black, paint: silver, apron: '#b9b6ad', apronD: '#787774' },
+      light: white, ground: { sand: '#d3cec3', prom: '#b6b3aa', promLine: '#7c7772', verge: '#706d66', rail: black, hill: '#646465', foam: white,
+        road: '#989795', curb: black, paint: silver, apron: '#b9b6ad', apronD: '#787774' },
       color(s) {
         if (s === '#ff5a4a' || s === '#5df0a0') return white;
         const a = tone(s);

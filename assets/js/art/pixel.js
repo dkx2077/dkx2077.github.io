@@ -1,5 +1,5 @@
 import { mount, dot, paint, tone } from './stage.js';
-import { mod, rng, TAU } from '../scene/svg.js';
+import { mod, TAU } from '../scene/svg.js';
 
 const dark = '#18214d', light = '#fff9da', gold = '#ffca49', coral = '#fa5652', teal = '#22c4b5';
 const palette = [dark, light, gold, coral, teal, '#161738', '#3c4b91', '#6955aa', '#3075bf',
@@ -11,31 +11,31 @@ const font = {
   E: [31,16,16,30,16,16,31], G: [15,16,16,23,17,17,15], ' ': [0,0,0,0,0,0,0],
 };
 
-function lettering({ c, w, roof, sky, two, canvas, compact, nameBand }) {
-  if (compact) two = false;
-  const k = canvas.width / w, m = Math.floor(Math.min(canvas.width * 0.93 / (two ? 35 : 65), sky * k / (two ? 22 : 15)));
-  if (m < 1) return;
-  const rows = two ? ['KAIXIN','DENG'] : ['KAIXIN DENG'];
-  const y0 = compact ? Math.round((sky - nameBand + 14) * k) : Math.round((sky * k - (two ? 16 : 8) * m) * (two ? 0.22 : 0.93));
+// Snap each bitmap edge to the low-resolution canvas, including both narrow I's.
+// The columns can have different widths, but their edges never drift between letters.
+function lettering({ c, w, h, top, name, canvas }) {
+  if (!name) return;
+  const sx = canvas.width / w, sy = canvas.height / h;
+  const outline = Math.max(1, Math.round(name.cap * sy / 30));
   c.save();
-  c.translate(0, roof);
-  c.scale(1 / k, 1 / k);
-  rows.forEach((word, line) => {
-    const l = Math.round((canvas.width - m * (word.length * 6 - 1)) / 2);
-    for (const pass of [0, 1, 2]) {
-      [...word].forEach((letter, i) => {
-        font[letter].forEach((row, y) => {
-          for (let x = 0; x < 5; x++) {
-            if (!(row & (16 >> x))) continue;
-            const u = l + m * (i * 6 + x), v = y0 + m * (line * 9 + y);
-            const d = pass === 2 ? 0 : Math.max(1, Math.round(m / 4));
-            c.fillStyle = pass === 0 ? '#6955aa' : pass === 1 ? dark : y < 3 ? light : y < 5 ? gold : '#ff9064';
-            c.fillRect(u - d + (pass ? 0 : d), v - d + (pass ? 0 : d * 2), m + 2 * d, m + 2 * d);
-          }
-        });
+  c.resetTransform();
+  c.globalAlpha *= name.opacity;
+  for (const pass of [0, 1, 2]) {
+    const pad = pass === 2 ? 0 : outline;
+    for (const glyph of name.glyphs) {
+      const l = (glyph.x + glyph.w * 0.07) * sx, dx = glyph.w * sx * 0.86 / 5;
+      const t = (glyph.y - name.cap - top) * sy, dy = name.cap * sy / 7;
+      font[glyph.ch].forEach((row, y) => {
+        c.fillStyle = pass === 0 ? '#6955aa' : pass === 1 ? dark : y < 3 ? light : y < 5 ? gold : '#ff9064';
+        for (let x = 0; x < 5; x++) {
+          if (!(row & (16 >> x))) continue;
+          const u = Math.round(l + x * dx), v = Math.round(t + y * dy);
+          const width = Math.round(l + (x + 1) * dx) - u, height = Math.round(t + (y + 1) * dy) - v;
+          c.fillRect(u - (pass ? pad : 0), v + (pass ? -pad : pad), width + 2 * pad, height + 2 * pad);
+        }
       });
     }
-  });
+  }
   c.restore();
 }
 
@@ -73,8 +73,8 @@ function sprite(c, x, y, rows, k) {
 }
 const heart = ['.RR.RR.', 'RRRWRRR', 'RRRRRRR', '.RRRRR.', '..RRR..', '...R...'];
 function back(v) {
-  const { w, top, h, c, canvas, drift, t, world } = v;
-  const night = world.scenery.palette.phase === 'night', rnd = rng(233);
+  const { w, top, h, c, canvas, t, world } = v;
+  const night = world.scenery.palette.phase === 'night';
   const k = canvas.width / w, frame = Math.floor(t * 5);
   const sky = night ? ['#161738','#3c4b91','#6955aa'] : ['#4598e2','#77ceff','#a5edff'];
   c.fillStyle = sky[0];
@@ -87,21 +87,30 @@ function back(v) {
       for (let x = row % 2; x < canvas.width; x += row < 3 ? 2 : 4) c.fillRect(x / k, y - row / k, 1 / k, 1.1 / k);
     }
   }
-  for (let j = 0; j < (night ? 54 : 9); j++) {
-    const y = top + (470 - top) * rnd();
-    const x = mod(w * rnd() + (night ? 0 : drift * 24), w + 260) - 170;
-    if (night) {
-      c.fillStyle = j % 4 === 0 ? gold : light;
-      const side = (j + frame) % 11 ? 4 : 8;
+  if (night) {
+    for (const [x,y,r] of world.scenery.stars) {
+      c.fillStyle = r > 2.6 ? gold : light;
+      const side = (Math.floor(y) + frame) % 11 ? 4 : 8;
       c.fillRect(x, y, side, side);
-    } else {
-      c.fillStyle = '#cdd7ed';
-      c.fillRect(x, y, 180, 19);
-      c.fillStyle = light;
-      c.fillRect(x, y - 4, 180, 13);
-      c.fillRect(x + 16, y - 22, 138, 22);
-      c.fillRect(x + 47, y - 35, 67, 17);
     }
+  }
+  for (const { x, y, r } of v.clouds) {
+    c.save();
+    c.translate(x - r, y);
+    c.scale(r / 90, r / 90);
+    c.fillStyle = night ? '#3c4b91' : '#cdd7ed';
+    c.fillRect(0, 0, 180, 19);
+    c.fillStyle = night ? '#586491' : light;
+    c.fillRect(0, -4, 180, 13);
+    c.fillRect(16, -22, 138, 22);
+    c.fillRect(47, -35, 67, 17);
+    c.restore();
+  }
+  const { orb } = v;
+  if (orb.y < 470) {
+    const rows = world.scenery.moonAt().up ? ['..WWW..','.WW....','WW.....','WW.....','WW....W','.WWWWW.','..WWW..'] :
+      ['..YYY..','.YYYYY.','YYYYYYY','YYYYYYY','OOOOOOO','.OOOOO.','..OOO..'];
+    sprite(c, orb.x - orb.r, orb.y - orb.r, rows, 2 * orb.r / 7);
   }
   lettering(v);
   c.fillStyle = night ? '#18214d' : '#3075bf';
@@ -115,23 +124,36 @@ function back(v) {
       c.fillRect(x + 36, 486 + j * 20, 14, 5);
     }
   }
-  c.fillStyle = night ? '#6955aa' : '#ffd49c';
-  c.fillRect(0, 610, w, 127);
-  c.fillStyle = dark;
-  c.fillRect(0, 703, w, 8);
-  for (let x = mod(-world.cam.x * 0.57, 350) - 90; x < w; x += 350) {
-    c.fillStyle = dark;
-    c.fillRect(x, 556, 9, 175);
-    c.fillRect(x - 7, 548, 24, 9);
-    c.fillRect(x + 8, 540, 62, 9);
+}
+
+// These sprites live in the same local coordinate system as the SVG buildings.
+function furniture({ c, world }, kind) {
+  const night = world.scenery.palette.phase === 'night';
+  if (kind === 'hut') {
+    sprite(c, -25, -375, [
+      '.....XX.....','....XRRX....','...XROORX...','..XROOOORX..','.XROWWOORX..','XXXXXXXXXXXX',
+      '.XSSSSSSSSX.','.XWWWWWWWWX.','.XSSXXXXSSX.','.XWWXOOXWWX.','.XSSXOYXSSX.','.XWWXOOXWWX.',
+      '.XSSXOOXSSX.','.XWWXOOXWWX.','.XXXXXXXXXX.',
+    ], 25);
     if (night) {
-      c.fillStyle = '#ffca4940';
-      c.fillRect(x + 13, 519, 80, 73);
-      c.fillRect(x + 24, 527, 56, 54);
+      c.fillStyle = gold;
+      c.fillRect(100, -125, 50, 50);
     }
-    c.fillStyle = night ? gold : light;
-    c.fillRect(x + 38, 550, 31, 13);
-  }
+  } else if (kind === 'lamp') {
+    if (night) {
+      c.fillStyle = '#ffca493d';
+      c.fillRect(40, -490, 140, 128);
+      c.fillRect(19, -461, 185, 66);
+    }
+    c.fillStyle = dark;
+    c.fillRect(-10, -432, 20, 432);
+    sprite(c, -10, -480, ['.XXXXXXX','XX..XYYX','X...XWWX','....XXXX'], 20);
+  } else if (kind === 'parasol') {
+    c.fillStyle = dark;
+    c.fillRect(-9, -274, 18, 274);
+    sprite(c, -168, -360, ['.....XXXX.....','...XXRWWRXX...','.XXRRWWWWRRXX.','XRRRRWWWWRRRRX','XRRXXWWWWXXRRX'], 24);
+  } else return false;
+  return true;
 }
 function before({ c }, n) {
   if (n.wheel) {
@@ -150,14 +172,15 @@ function before({ c }, n) {
 }
 function after({ c }, n) {
   if (n.face) sprite(c, -18, -16, ['..XXXX..','.XWWWWX.','XWWWWXWX','XWWWXWXX','XWWWWXX.','XWSWW...','.XSS....'], 4.8);
-  if (n.torso) sprite(c, 0, -42, ['..SSSSSS.', '.SSWWWWSS','SSWWWWWSS','.SSSSSS..','...SS....'], 5);
+  if (n.torso && !n.querySelector('text')) sprite(c, 0, -42, ['..SSSSSS.', '.SSWWWWSS','SSWWWWWSS','.SSSSSS..','...SS....'], 5);
 }
 export function enter(scene, world, [x, y] = [0.5, 0.5]) {
   return mount(scene, world, 'pixel', () => ({
-    fps: 18, back, before, after, ink: dark, paper: light, finish: quantizer(),
+    fps: 18, back, furniture, before, after, ink: dark, paper: light, finish: quantizer(),
     reveal: [3, 12, 25, 45, 76, 150].map(r => ({ clipPath: `circle(${r}% at ${100 * x}% ${100 * y}%)`, easing: 'steps(3)' })),
     scale: ({ view }) => Math.max(0.23, Math.min(0.34, view.s / 2.8)),
-    ground: { road: '#98a4c9', paint: light, curb: dark, apron: '#6bdbcc', apronD: '#35817e' },
+    light: gold, ground: { sand: '#ffd49c', prom: '#e1a679', promLine: '#765977', verge: '#35817e', rail: dark, hill: '#586491', foam: light,
+      road: '#98a4c9', paint: light, curb: dark, apron: '#6bdbcc', apronD: '#35817e' },
     color(s) {
       if (s.startsWith('#ff8') || s === '#ff9a2e') return '#ff9064';
       if (/^#ff[b-d]/.test(s)) return gold;

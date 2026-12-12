@@ -5,7 +5,7 @@
 // straight from the SVG the world keeps up to date; and it takes its sky from the scene's sky: every cloud becomes
 // a whirlpool, the stars and the moon stay where they were, and the paint streams the way the wind blows.
 // The SVG stays underneath, unseen, and goes on receiving every click, drag and key press.
-import { applyTf, num, shapePath, neckEnd } from '../art/geometry.js';
+import { readMonument, monumentKey, applyTf, num, shapePath, neckEnd } from '../art/geometry.js';
 import { HORIZON, LAMP_HEAD } from '../scene/scenery.js';
 import { traceStarlight } from '../scene/starlight.js';
 
@@ -405,30 +405,9 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
   const monument = world.monument;
   let title = null, titleKey = '';
   function readTitle() {
-    const base = scene.getBoundingClientRect(), cs = getComputedStyle(monument), range = document.createRange(), glyphs = [];
-    let fs = parseFloat(cs.fontSize) || 100;
-    for (const sp of monument.querySelectorAll('span')) {
-      const node = sp.firstChild, box = sp.getBoundingClientRect();
-      if (!node || node.nodeType !== 3) continue;
-      // the world zooms the name by transform, which the font size does not know about
-      fs = (parseFloat(cs.fontSize) || 100) * (sp.offsetWidth ? box.width / sp.offsetWidth : 1);
-      for (let n = 0; n < node.data.length; n++) {
-        range.setStart(node, n);
-        range.setEnd(node, n + 1);
-        const r = range.getBoundingClientRect();
-        glyphs.push({ ch: node.data[n].toUpperCase(), x: r.left - base.left, w: r.width, top: box.top - base.top, h: box.height });
-      }
-    }
-    if (!glyphs.length) return null;
-    const font = `${cs.fontWeight} expanded ${fs}px ${cs.fontFamily}`;
-    ctx.font = font;
-    const m = ctx.measureText('K'), asc = m.fontBoundingBoxAscent || fs * 0.88, desc = m.fontBoundingBoxDescent || fs * 0.21, cap = m.actualBoundingBoxAscent || fs * 0.7;
-    let y0 = 1e9, y1 = -1e9;
-    for (const g of glyphs) {
-      g.y = g.top + (g.h - asc - desc) / 2 + asc; // its baseline
-      y0 = Math.min(y0, g.y - cap);
-      y1 = Math.max(y1, g.y);
-    }
+    const measured = readMonument(scene, monument, ctx, world.view.mz);
+    if (!measured) return null;
+    const { font, glyphs, fs, cap, y0, y1 } = measured;
     const oy = Math.floor(y0 - 8), bh = Math.ceil(y1 + fs * 0.05 + 8 - oy);
     const mask = document.createElement('canvas');
     mask.width = cv.width;
@@ -449,9 +428,11 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
   // The name is cut out of a field of light strokes that follow the same flow as the sky.
   const litBatch = batcher();
   function paintTitle(t, dt) {
-    const box = monument.firstElementChild?.getBoundingClientRect();
-    const key = box ? `${box.left.toFixed(1)}|${box.top.toFixed(1)}|${box.width.toFixed(1)}|${cv.width}|${cv.height}` : '';
-    if (key !== titleKey) (titleKey = key), (title = key ? readTitle() : null);
+    const key = monumentKey(world.view) + '|' + dpr;
+    if (key !== titleKey) {
+      titleKey = key;
+      title = readTitle();
+    }
     if (!title) return;
     const { tc, p, oy, bh } = title, alpha = parseFloat(monument.style.opacity || 1);
     if (alpha < 0.02 || oy > H || oy + bh < 0) return;
@@ -1171,15 +1152,15 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
     ctx.fillRect(0, 0, W, H);
   }
   function loop(el) {
-    // The underlying SVG stays at full frame rate throughout the opening and closing transitions.
-    if (mode !== 'on') world.headless(Math.min(0.05, el));
+    // Both sides of the moving iris must show the same pose, even during a drag.
+    if (world.still) finishReveal();
     acc += el;
     // twelve frames a second, more while the view is moving under a hand, fewer on a machine that cannot keep up
-    const moving = cam.vx || cam.follow || svg.classList.contains('is-dragging') || Math.abs(cam.z - cam.zt) > 0.004;
+    const moving = mode !== 'on' || cam.vx || cam.follow || svg.classList.contains('is-dragging') || Math.abs(cam.z - cam.zt) > 0.004;
     if (!world.still && acc < Math.max(moving ? 1 / 20 : 1 / FPS, (cost * (moving ? 1.2 : 1.7)) / 1000)) return;
     const dt = Math.min(acc, 0.2);
     acc = 0;
-    if (mode === 'on') world.headless(dt); // while the painting is up, this is the world's clock
+    world.headless(dt); // advance both views on the same frame throughout the iris transition
     if (!world.still) t += dt;
     const t0 = performance.now();
     paint(world.still ? 0 : dt);
@@ -1214,7 +1195,7 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
   // The painting opens out of the moon and closes back into it.
   const reach = (o) => Math.ceil(Math.max(...[[0, 0], [W, 0], [0, H], [W, H]].map(([x, y]) => Math.hypot(x - o[0], y - o[1])))) + 4;
   const circle = (o, r) => `circle(${r}px at ${Math.round(o[0])}px ${Math.round(o[1])}px)`;
-  const SPREAD = still ? 0 : 1100;
+  const SPREAD = still || world.still ? 0 : 1100;
   let timer = 0;
 
   resize();
@@ -1225,14 +1206,24 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
   const moonButton = scene.querySelector('#moon');
   const hover = ['pointerenter', 'pointerleave', 'focus', 'blur'];
   for (const event of hover) moonButton.addEventListener(event, world.requestFrame);
-  cv.style.clipPath = circle(origin, 0);
-  requestAnimationFrame(() => requestAnimationFrame(() => mode === 'reveal' && (cv.style.clipPath = circle(origin, reach(origin)))));
-  timer = setTimeout(() => {
+  function finishReveal() {
     if (mode !== 'reveal') return;
+    clearTimeout(timer);
     mode = 'on';
     cv.style.clipPath = 'none';
     scene.classList.add('is-painted');
-  }, SPREAD + 80);
+  }
+  if (!SPREAD) finishReveal();
+  else {
+    cv.style.clipPath = circle(origin, 0);
+    requestAnimationFrame(() => requestAnimationFrame(() => mode === 'reveal' && (cv.style.clipPath = circle(origin, reach(origin)))));
+    timer = setTimeout(finishReveal, SPREAD + 80);
+  }
+  function dispose() {
+    detach();
+    clearTimeout(timer);
+    cv.remove();
+  }
 
   return {
     canvas: cv,
@@ -1241,7 +1232,8 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
     get mode() { return mode; },
     get stars() { return added; },
     // close the picture back into a point (the moon, wherever it is by now) and hand the world its clock back
-    exit(to = origin) {
+    dispose,
+    exit(to = origin, done = () => {}) {
       if (mode === 'leaving') return;
       clearTimeout(timer);
       mode = 'leaving';
@@ -1249,15 +1241,14 @@ export function enterStarry({ scene, world, origin = [0, 0] }) {
       scene.classList.remove('is-painted');
       world.requestFrame(); // restore the SVG's light even when paused
       for (const event of hover) moonButton.removeEventListener(event, world.requestFrame);
+      const finish = () => { dispose(); done(); };
+      if (!SPREAD || world.still) return finish();
       cv.style.transition = 'none';
       cv.style.clipPath = circle(to, reach(to));
       void cv.offsetWidth;
       cv.style.transition = '';
       cv.style.clipPath = circle(to, 0);
-      timer = setTimeout(() => {
-        detach();
-        cv.remove();
-      }, SPREAD + 80);
+      timer = setTimeout(finish, SPREAD + 80);
     },
   };
 }

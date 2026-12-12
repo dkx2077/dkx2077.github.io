@@ -21,7 +21,8 @@ const HESITATION = 1.55;
 export function chickStep(seconds) {
   const since = seconds - 2.35;
   const pause = clamp(since, 0, HESITATION);
-  const reaching = Math.sin(Math.PI * pause / HESITATION);
+  // The walker resumes only at zero. Math.sin(Math.PI) leaves a tiny positive remainder.
+  const reaching = pause < HESITATION ? Math.sin(Math.PI * pause / HESITATION) : 0;
   return { elapsed: seconds - pause, pause, reaching, turned: since > 0.1 && since < HESITATION - 0.1 };
 }
 

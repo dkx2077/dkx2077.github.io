@@ -3,6 +3,7 @@
 // Perspective: one vanishing line (the horizon) rules everything that stands on the ground. Something whose feet are
 // at screen row y is drawn at depth(y) times its real size and slides past at depth(y) times the camera speed.
 // Riders and street furniture share one unit of length, so a bench is bench-sized next to a rider at any distance.
+import { ridgeOpen, sunsetOpen } from './triggers.js';
 import { el, G, R, P, C, T, shape, stroke, set, f1, mod, wrapSigned, lerp, clamp, rng, INK } from './svg.js';
 
 export const W = 6400; // one lap of the road, in real (depth 1) units
@@ -207,6 +208,16 @@ export function buildScenery(L, skySvg) {
     sd += `M${f1(x)} ${f1(y)}m${-r} 0a${f1(r)} ${f1(r)} 0 1 0 ${f1(r * 2)} 0a${f1(r)} ${f1(r)} 0 1 0 ${f1(-r * 2)} 0`;
   }
   P(stars, sd, { fill: '#fff' });
+  const cloudShape = (g, s) => {
+    P(g, `M${-60 * s} 0a${26 * s} ${26 * s} 0 0 1 ${34 * s} ${-28 * s}a${34 * s} ${34 * s} 0 0 1 ${62 * s} ${-8 * s}a${26 * s} ${26 * s} 0 0 1 ${44 * s} ${36 * s}Z`, { class: 'c-cloud' });
+  };
+  const CLOUDS = [[200, 120, 1.5], [760, 30, 1], [1300, 190, 1.8], [1900, 70, 1.2], [2450, 150, 1.4], [1050, -220, 2], [2200, -330, 1.7], [300, -480, 2.2]];
+  const clouds = tiled(skySvg, 2800, (t) => {
+    CLOUDS.forEach(([x, y, s]) => cloudShape(G(t, { transform: `translate(${x} ${y})` }), s));
+  });
+  clouds.at = 0;
+
+  // The two interactive disks must remain visible even behind a passing cloud.
   const sun = G(skySvg);
   C(sun, 0, 0, 150, { fill: 'url(#sunGlow)' });
   C(sun, 0, 0, 54, { class: 'c-sun' });
@@ -216,14 +227,6 @@ export function buildScenery(L, skySvg) {
   P(face, 'M10 -44A46 46 0 1 0 44 22A38 38 0 1 1 10 -44Z', { fill: '#f6f1d5' });
   const sunset = { x: 0, y: 0, r: 54, up: false };
   const moonPos = { x: 0, y: 0, r: 48, up: false };
-  const cloudShape = (g, s) => {
-    P(g, `M${-60 * s} 0a${26 * s} ${26 * s} 0 0 1 ${34 * s} ${-28 * s}a${34 * s} ${34 * s} 0 0 1 ${62 * s} ${-8 * s}a${26 * s} ${26 * s} 0 0 1 ${44 * s} ${36 * s}Z`, { class: 'c-cloud' });
-  };
-  const CLOUDS = [[200, 120, 1.5], [760, 30, 1], [1300, 190, 1.8], [1900, 70, 1.2], [2450, 150, 1.4], [1050, -220, 2], [2200, -330, 1.7], [300, -480, 2.2]];
-  const clouds = tiled(skySvg, 2800, (t) => {
-    CLOUDS.forEach(([x, y, s]) => cloudShape(G(t, { transform: `translate(${x} ${y})` }), s));
-  });
-  clouds.at = 0;
 
   /* ------------------------------------------------- far shore and the sea */
   R(L.far, -200, HORIZON - 2, SPAN, 800, { class: 'c-sea1' });
@@ -415,13 +418,13 @@ export function buildScenery(L, skySvg) {
     if (leans[name] !== v) stage?.style.setProperty(name, (leans[name] = v));
   };
 
-  function update(t, cam, view, dt, wind, season) {
+  function update(t, cam, view, dt, wind, season, windSetting = wind) {
     const half = view.vw / 2;
     for (const b of bands) slide(b.wrap, half - mod(cam.x * b.par, b.period));
     for (const e of edges) slide(e.node, -mod(cam.x * e.par - half, e.len), e.node === foam ? Math.sin(t * 0.9) * 2.5 : 0);
     const coast = half - mod(cam.x * 0.03, far.period);
     slide(far.wrap, coast);
-    ridge.up = hour >= 5.5 && hour <= 7.5 && Math.abs(wind) <= 0.25;
+    ridge.up = ridgeOpen(hour, windSetting);
     set(peak, 'display', ridge.up ? 'inline' : 'none');
     if (ridge.up) {
       // Keep the summit reachable on narrow screens, including gaps between islands.
@@ -462,7 +465,7 @@ export function buildScenery(L, skySvg) {
     const lastLight = Math.max(view.top + view.roof / view.s + gap, HORIZON - (view.nameHeight || 0) / view.s - gap);
     sunset.x = view.vw * (0.1 + 0.8 * day);
     sunset.y = lerp(skyY, Math.min(skyY, lastLight), lift);
-    sunset.up = season === 'summer' && hour >= 18.25 && hour <= 18.75;
+    sunset.up = sunsetOpen(hour, season);
     set(sun, 'transform', `translate(${f1(sunset.x)} ${f1(sunset.y)})`);
     set(sun, 'display', day > -0.08 && day < 1.08 ? 'inline' : 'none');
     moonPos.x = view.vw * (0.14 + 0.72 * night);

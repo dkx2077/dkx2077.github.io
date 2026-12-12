@@ -1,5 +1,5 @@
 import { mount, dot, paint, paper, wash, title, tone } from './stage.js';
-import { mod, rng, TAU } from '../scene/svg.js';
+import { mod, rng } from '../scene/svg.js';
 
 const ink = '#122e49', blue = '#205685', foam = '#fff4d4', red = '#d7462d';
 const bands = [ink, '#316a8a', '#8fbebb', '#f6e5b8', '#3d8298', ink, '#5995a4'];
@@ -50,22 +50,21 @@ function back(v) {
   const { c, top, w, sky, t, wind, two } = v, rnd = rng(930);
   c.fillStyle = wash(c, top, 470, '#e1ca9f', '#fcf0ce', '#f4c485');
   c.fillRect(0, top, w, v.h);
-  const r = Math.min(0.098 * w, Math.max(60, sky * 0.32));
-  dot(c, w * 0.881, 464 - r * 0.92, r, red);
-  for (let i = 0; i < 17; i++) {
-    const y = 460 - rnd() * sky * 0.67;
-    c.fillStyle = i % 3 ? '#fff3cc99' : '#a65c322b';
-    c.fillRect(rnd() * w, y, rnd() * w * 0.33 + 35, 1 + rnd() * 6);
+  const { orb } = v, moon = v.world.scenery.moonAt().up;
+  const r = Math.min(w * 0.092, Math.max(58, sky * 0.25));
+  dot(c, orb.x, orb.y, r, moon ? foam : red, moon ? ink : null, 2);
+  // Long, flat cloud bars cut into the sky. The cloud centres move with the same wind as the road.
+  for (const { x, y, r } of v.clouds) {
+    c.save();
+    c.translate(x, y);
+    c.scale(r / 100, r / 100);
+    paint(c, 'M-167 6H-38q17 0 17 -10t-15 -10h-53q-8 0 -8 -5t8 -5H45q9 0 9 5t-9 5H16q-13 0 -13 10t15 10h124q9 0 9 5t-9 5h-309q-8 0 -8 -5t8 -5', '#fff6d7ba', '#95664963', 1);
+    paint(c, 'M-56 24H127M-67 -32H26', null, '#b7824e70', 1.8);
+    c.restore();
   }
-  title(v, null, { at: two ? 0.2 : 0.12, split: true, width: 0.94, size: two ? 1 : 0.87, draw(b, word) {
-    b.fillStyle = '#bc6a3a';
-    b.fillText(word, 2.4, 1.9);
-    b.fillStyle = ink;
-    b.fillText(word, 0, 0);
-  } });
   c.save();
-  c.translate(w * 0.698, 479);
-  const k = Math.min(w * 0.00069, Math.max(0.48, sky * 0.0031));
+  c.translate(w * 0.685, 470);
+  const k = Math.min(w * 0.00072, Math.max(0.56, sky * 0.0047));
   c.scale(k, k);
   paint(c, 'M-360 0Q-143 -27 -18 -129L19 -129Q155 -28 349 0Z', '#647f92', ink, 2.8);
   paint(c, 'M-123 -58Q-60 -92 -18 -129L19 -129Q66 -93 134 -63L43 -92L71 -62L20 -95L29 -79L0 -100L-14 -76L-12 -97L-87 -56L-47 -91Z', foam, ink, 1.6);
@@ -74,14 +73,14 @@ function back(v) {
     paint(c, `M${x * 0.2} ${Math.abs(x) * 0.19 - 93}q${x * 0.31} 49 ${x} 96`, null, '#1c4563', rnd() * 2);
   }
   c.restore();
-  c.fillStyle = wash(c, 467, 606, '#6ca6ad', blue, ink);
-  c.fillRect(0, 467, w, 140);
+  c.fillStyle = wash(c, 470, 606, '#6ca6ad', blue, ink);
+  c.fillRect(0, 470, w, 140);
   for (let j = 0; j < 70; j++) {
     c.fillStyle = j % 3 ? '#f3e4ba96' : ink;
     c.fillRect(rnd() * w, 471 + rnd() * 125, rnd() * 178 + 3, 1 + rnd() * 3);
   }
   breaker(c, 0, 581, Math.min(w * (two ? 0.91 : 0.52), 925),
-    Math.min(v.compact ? 171 : two ? 395 : 310, 121 + Math.max(0, sky) * 0.36) + Math.abs(wind) * (v.compact ? 14 : 23) + 7 * Math.sin(1.9 * t), t);
+    Math.min(two ? 397 : 361, 154 + Math.max(0, sky) * 0.53) + Math.abs(wind) * 17 + 7 * Math.sin(1.9 * t), t);
   for (let i = 0; i < 3; i++) {
     let d = `M-180 ${545 + i * 29}`;
     for (let x = -180; x < w; x += 203) {
@@ -91,15 +90,62 @@ function back(v) {
     paint(c, d + `V656H-180Z`, [blue, ink, '#327999'][i], foam, 4);
     paint(c, d, null, ink, 1.1);
   }
-  c.fillStyle = '#eed29d';
-  c.fillRect(0, 618, w, 118);
-  for (let i = 0; i < 4; i++) {
-    c.fillStyle = [foam, '#b9865d', '#ad6346', ink][i];
-    c.fillRect(0, [618, 632, 706, 715][i], w, [6, 2, 5, 9][i]);
+  // The paper keyline separates the type from the wave and the peak.
+  title(v, { draw(b, word, width, cap) {
+    b.strokeStyle = ink;
+    b.lineWidth = 11;
+    b.strokeText(word, 0, 0);
+    b.strokeStyle = foam;
+    b.lineWidth = 8;
+    b.strokeText(word, 0, 0);
+    b.fillStyle = '#bc5436';
+    b.fillText(word, 2.4, 1.9);
+    b.fillStyle = wash(b, -cap, 0, blue, ink, '#0c243b');
+    b.fillText(word, 0, 0);
+  } });
+}
+
+function furniture({ c, wind, t }, kind, n) {
+  if (kind === 'hut') {
+    const cloth = ['#86d3bf', '#93aef0', '#b7a6f7'].includes(n.children[1].getAttribute('stroke')) ? blue : red;
+    paint(c, 'M0 0V-250H250V0Z', foam, ink, 8);
+    paint(c, 'M18 -198H232V-8H18Z', '#ebc891', ink, 6);
+    for (let x = 35; x < 243; x += 20) paint(c, `M${x} -13V-181`, null, ink, 3);
+    paint(c, 'M18 -43H232M18 -105H232M18 -164H232M125 -198V0', null, ink, 6);
+    paint(c, 'M-34 -252Q46 -256 125 -372Q204 -256 284 -252L250 -224H0Z', blue, ink, 6);
+    for (let x = -21; x < 280; x += 19) paint(c, `M${x} -242l${(125 - x) * 0.4} -31`, null, '#a5c4b7', 3.5);
+    paint(c, 'M-32 -250Q125 -235 282 -250M11 -221H241', null, ink, 7);
+    for (let i = 0; i < 3; i++) {
+      const x = 16 + i * 74;
+      paint(c, `M${x} -211h69l-3 66q-31 9 -65 0Z`, cloth);
+      dot(c, x + 35, -179, 13, null, foam, 4);
+    }
+  } else if (kind === 'lamp') {
+    paint(c, 'M0 0V-491M-22 -470H138M0 -392L71 -470M110 -470v17', null, ink, 10);
+    c.translate(110, -457);
+    c.rotate(-wind * 0.085 + 0.04 * Math.sin(t * 2));
+    paint(c, 'M-23 2C-47 8 -47 60 -23 67H23C47 60 47 8 23 2Z', red, ink, 5);
+    paint(c, 'M-31 15H31M-35 31H35M-34 48H34', null, '#ffd893', 4);
+    paint(c, 'M-22 1H22M-22 67H22M0 70V83', null, ink, 8);
+  } else if (kind === 'parasol') {
+    paint(c, 'M0 0V-361', null, ink, 7);
+    paint(c, 'M-165 -263L0 -347L165 -263Z', red, ink, 6);
+    for (let x = -127; x <= 140; x += 23) paint(c, `M0 -347L${x} -263`, null, foam, 3.5);
+    paint(c, 'M-127 -279H127', null, ink, 5);
+  } else return false;
+  return true;
+}
+
+function after({ c }, n) {
+  if (n.torso) {
+    // Leave the race number on a jersey uncovered.
+    if (n.querySelector('text')) return;
+    for (let i = 0; i < 4; i++) paint(c, `M${28 - i * 8} ${-32 + i * 3}q-11 17 -32 14q21 -4 32 -14`, blue);
   }
-  for (let x = 0; x < w; x += 94) {
-    c.fillStyle = ink;
-    c.fillRect(x, 701, 7, 34);
+  if (n.wheel) {
+    const { r } = n.wheel;
+    dot(c, 0, 0, r - 6, null, '#966140', 2);
+    dot(c, 0, 0, 6, red, ink, 2.5);
   }
 }
 
@@ -118,8 +164,9 @@ function fish({ c }, f, u, end) {
 
 export function enter(scene, world) {
   return mount(scene, world, 'ukiyo', ({ c }) => ({
-    ink, paper: '#f9eac9', texture: paper(c, 22, true), back, fish,
-    ground: { road: '#d8ad7e', curb: ink, apron: '#ebc794', apronD: '#b47855', paint: foam },
+    ink, paper: '#f9eac9', texture: paper(c, 18, true), back, furniture, after, fish,
+    light: foam, ground: { sand: '#e6c692', prom: '#eed29d', promLine: '#b47855', rail: ink, verge: '#668f87', hill: '#45667b', foam,
+      road: '#d8ad7e', curb: ink, apron: '#ebc794', apronD: '#b47855', paint: foam },
     color(s) {
       if (/^#(e[f0]|ff[78]|d[63])/.test(s)) return red;
       if (/^#(ffc|ff9|ffb|ffd)/.test(s)) return '#e8a03d';

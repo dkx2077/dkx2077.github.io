@@ -22,6 +22,26 @@ const pulse = () => {
 // `wind` is from the rider's own point of view, positive at its back (see world.js).
 const duck = (wind = 0) => clamp(wind, -2.5, 1) * 0.045;
 
+// Follow the same parent transform as the drawing, without reading SVG layout on every frame.
+// In SVG, translate(x y) rotate(angle cx 0) acts on the point from right to left.
+function movingFrame(parent, cx = 0) {
+  const group = G(parent);
+  let x = 0, y = 0, angle = 0;
+  return {
+    group,
+    move(dx, dy, degrees) {
+      x = f1(dx);
+      y = f1(dy);
+      angle = f1(degrees);
+      set(group, 'transform', `translate(${x} ${y}) rotate(${angle} ${cx} 0)`);
+    },
+    point([u, v]) {
+      const c = Math.cos(angle / DEG), s = Math.sin(angle / DEG);
+      return [x + cx + (u - cx) * c - v * s, y + (u - cx) * s + v * c];
+    },
+  };
+}
+
 // A pelican on a vehicle, pedalling. Most entries start here.
 export function rider(g, o = {}) {
   const v = o.vehicle || bike(o.bike);
@@ -83,6 +103,7 @@ export function walker(p, o = {}) {
 
 export const L = (en, zh) => ({ en, zh });
 
+const unicycleBoxes = [['pelican', -70, -262, 170, 234], ['bicycle', -44, -122, 88, 122]];
 const unicycleMarks = {
   checks: ['y', 'h', 'y'],
   why: L('Only one wheel.', '只有一个轮子。'),
@@ -100,8 +121,8 @@ export const SPECIMENS = [
     trick: L('Pull a wheelie', '翘起前轮'),
     boxes: [['pelican', -84, -268, 196, 250], ['bicycle', -124, -152, 250, 152]],
     build({ g, inst }) {
-      const tilt = G(g);
-      const r = rider(tilt, {
+      const tilt = movingFrame(g, -75);
+      const r = rider(tilt.group, {
         bike: { color: '#ef4b3b', fenders: '#fffdf7', lamp: true, basket: (b) => fish(b).setAttribute('transform', 'translate(17 -1) rotate(-72)') },
         bird: { scarf: '#ef4b3b' },
       });
@@ -109,7 +130,7 @@ export const SPECIMENS = [
       return {
         update(f) {
           const a = wh.step(f.dt);
-          set(tilt, 'transform', a ? `rotate(${f1(-27 * a)} -75 0)` : '');
+          tilt.move(0, 0, -27 * a);
           r.update(f, a ? { head: -0.12 + a * 0.45, open: a * 0.3 } : null);
         },
         trick() {
@@ -117,7 +138,7 @@ export const SPECIMENS = [
           inst.kick = 1.6;
           inst.kickT = 1.7;
         },
-        beak: r.beak, gulp: r.gulp,
+        beak: () => tilt.point(r.beak()), gulp: r.gulp,
       };
     },
   },
@@ -145,6 +166,7 @@ export const SPECIMENS = [
       const reins = stroke(g, '', '#7a4a2a', 2.6);
       const walk = walker(p, { stride: 28, lift: 20, lean: 0.2, hipY: -62, neckAng: 0.95, neckLen: 62, head: -0.08 });
       const go = pulse();
+      let extraPhase = 0;
       return {
         update(f) {
           const a = go.step(f.dt);
@@ -153,7 +175,8 @@ export const SPECIMENS = [
           const bx = hip[0] + 28 * c - 60 * s, by = hip[1] - 28 * s - 60 * c;
           const rock = -lean * DEG + Math.sin(f.s / 11) * 4 - a * 14;
           set(seat, 'transform', tr(bx, by, rock));
-          b.update(f.s / 22, f.t * (7 + a * 14));
+          extraPhase += f.dt * a * 14;
+          b.update(f.s / 22, f.t * 7 + extraPhase);
           const rr = (rock * Math.PI) / 180, gx = b.pts.grip[0] - 2, gy = b.pts.grip[1] + 1;
           const hand = [bx + gx * Math.cos(rr) - gy * Math.sin(rr), by + gx * Math.sin(rr) + gy * Math.cos(rr)];
           const H = p.headPos();
@@ -235,10 +258,13 @@ export const SPECIMENS = [
       const rod = stroke(g, '', '#7a4a2a', 3), line = stroke(g, '', INK, 1.3);
       const bait = fish(g, { color: '#9be0c8', fin: '#19b28f' });
       const sw = pulse();
+      let extraPhase = 0;
       return {
         update(f) {
           const a = sw.step(f.dt);
-          const wa = f.s / 46, ca = wa * (2.2 + a), ped = v.update(wa, ca);
+          // A gear change affects only the distance travelled since the previous frame.
+          extraPhase += f.dt * f.v / 46 * a;
+          const wa = f.s / 46, ca = wa * 2.2 + extraPhase, ped = v.update(wa, ca);
           const bob = Math.sin(ca * 2) * 1.1;
           p1.pose({
             hip: [v.pts.SP1[0] - 6, v.pts.SP1[1] + 1 + bob], lean: 0.6, neckAng: 1.2, neckLen: 58, head: 0.12 + a * 0.2, open: 0.12 + a * 0.3,
@@ -302,14 +328,14 @@ export const SPECIMENS = [
     note: L('Three fish, one wheel.', '三条鱼，一个轮。'),
     ...unicycleMarks,
     trick: L('Juggle faster', '加速抛接'),
-    boxes: [['pelican', -70, -262, 170, 234], ['bicycle', -44, -122, 88, 122]],
+    boxes: unicycleBoxes,
     build({ g }) {
-      const sway = G(g);
-      const r = rider(sway, {
+      const sway = movingFrame(g);
+      const r = rider(sway.group, {
         vehicle: unicycle(), bird: { legs: [46, 50], hat: 'beret' }, noHands: true, seat: [-8, 6],
         pose: { lean: 1.0, neckAng: 1.45, neckLen: 54, head: 0 }, cadence: (f, wa) => wa,
       });
-      const fishes = [0, 1, 2].map((n) => fish(sway, { color: ['#7cc4ee', '#ffb9cf', '#9be0c8'][n], fin: ['#4f9fd6', '#ff7fae', '#19b28f'][n] }));
+      const fishes = [0, 1, 2].map((n) => fish(sway.group, { color: ['#7cc4ee', '#ffb9cf', '#9be0c8'][n], fin: ['#4f9fd6', '#ff7fae', '#19b28f'][n] }));
       const fast = pulse();
       let ju = 0;
       return {
@@ -317,7 +343,7 @@ export const SPECIMENS = [
           const a = fast.step(f.dt);
           ju += f.dt * (0.75 + a * 1.4);
           const rock = Math.sin(f.t * 1.5) * 16;
-          set(sway, 'transform', `translate(${f1(rock)} 0) rotate(${f1(Math.cos(f.t * 1.5) * 4)})`);
+          sway.move(rock, 0, Math.cos(f.t * 1.5) * 4);
           r.update({ ...f, s: f.s + rock }, { flap: 0.05 + Math.sin(ju * TAU * 3) * 0.12, flapF: 1.75 - Math.sin(ju * TAU * 3) * 0.12, span: 78 });
           fishes.forEach((n, k) => {
             const u = mod(ju + k / 3, 1), up = u < 0.5, q = up ? u * 2 : (u - 0.5) * 2;
@@ -327,7 +353,7 @@ export const SPECIMENS = [
           });
         },
         trick: () => fast.go(3),
-        beak: r.beak, gulp: r.gulp,
+        beak: () => sway.point(r.beak()), gulp: r.gulp,
       };
     },
   },
@@ -496,7 +522,7 @@ export const SPECIMENS = [
 
   /* ----------------------------------------------------------------- 11 */
   {
-    id: 'thinker', y: 776, x: 5560, v: 0, still: true, w: 390, h: 350, noBell: true, box: [-176, -350, 390, 350],
+    id: 'thinker', y: 776, x: 5560, v: 0, still: true, beakDirection: -1, w: 390, h: 350, noBell: true, box: [-176, -350, 390, 350],
     name: L('Still thinking', '思考中'),
     prompt: L('a pelican planning a bike ride', '一只准备骑车的鹈鹕'),
     note: L('Which foot first?', '先迈哪只脚？'),
@@ -566,7 +592,7 @@ export const SPECIMENS = [
     boxes: [['pelican', -52, -206, 176, 92], ['bicycle', -98, -104, 196, 104]],
     build({ g }) {
       const parts = [];
-      const mk = (n, x, y) => (parts.push({ n, x, y, jx: 0, jy: 0 }), n);
+      const mk = (n, x, y) => (parts.push({ n, x, y }), n);
       const w1 = mk(G(g), -56, -40), w2 = mk(G(g), 54, -32);
       C(w1, 0, 0, 40, { fill: 'none', stroke: '#111', 'stroke-width': 3 });
       const s1 = stroke(w1, 'M0 0L40 0', '#111', 2);
@@ -580,23 +606,26 @@ export const SPECIMENS = [
       const head = mk(G(g), 44, -186);
       C(head, 0, 0, 14, { fill: '#d9d9d9' });
       C(head, 4, -3, 2.5, { fill: '#000' });
-      const bill = mk(G(g), 58, -186);
+      let billX = 58, billY = -186;
+      const bill = mk(G(g), billX, billY);
       P(bill, 'M0 -8L66 2L0 12Z', { fill: '#ffd400' });
       const sh = pulse();
       return {
         update(f) {
           const a = sh.step(f.dt), q = Math.floor(f.t * 6);
           const h = (n) => Math.sin(q * 12.9898 + n * 78.233) * 43758.5453 % 1;
+          const amp = 2.2 + a * 40;
           parts.forEach((p, n) => {
-            const amp = 2.2 + a * 40;
-            set(p.n, 'transform', `translate(${f1(p.x + h(n) * amp)} ${f1(p.y + h(n + 9) * amp)})`);
+            const x = f1(p.x + h(n) * amp), y = f1(p.y + h(n + 9) * amp);
+            set(p.n, 'transform', tr(x, y));
+            if (p.n === bill) [billX, billY] = [x, y];
           });
           const ang = Math.floor((f.s / 40) * 4) * 22.5;
           set(s1, 'transform', `rotate(${ang})`);
           set(s2, 'transform', `rotate(${ang * 1.25})`);
         },
         trick: () => sh.go(0.9),
-        beak: () => [100, -180],
+        beak: () => [billX + 42, billY + 2],
       };
     },
   },
@@ -616,15 +645,17 @@ export const SPECIMENS = [
       const v = cargo('#2f62e0', world.state.lang === 'zh' ? '论文' : 'PAPERS');
       const r = rider(g, { vehicle: v, bird: { legs: [48, 52], hat: 'helmet', hatColor: '#ef4b3b' } });
       const wv = pulse();
+      let extraPhase = 0;
       return {
         update(f) {
           const a = wv.step(f.dt);
           r.update(f);
-          const k = Math.sin(f.t * (6 + a * 10)) * (5 + a * 9);
+          extraPhase += f.dt * a * 10;
+          const k = Math.sin(f.t * 6 + extraPhase) * (5 + a * 9);
           set(v.flag, 'd', `M92 -166q17 ${f1(k)} 34 0l-8 10l8 10q-17 ${f1(-k)} -34 0Z`);
         },
         trick() {
-          wv.go(1.6);
+          if (!wv.on) wv.go(1.6); // Repeated taps must not snap a billowing flag back to its idle shape.
           inst.waved = true;
         },
         lang: (l) => (v.text.textContent = l === 'zh' ? '论文' : 'PAPERS'),
@@ -786,7 +817,6 @@ export const SPECIMENS = [
       globalThis.document?.fonts?.ready.then(recut);
       const lp = pulse();
       return {
-        banner: words,
         update(f) {
           const a = lp.step(f.dt);
           const star = world.state.meteor;
@@ -874,8 +904,9 @@ export const SPECIMENS = [
     boxes: [['pelican', -440, -268, 196, 250], ['pelican', -84, -268, 196, 250], ['pelican', 276, -268, 196, 250], ['bicycle', -480, -152, 960, 152]],
     build({ g, inst }) {
       const cols = ['#ef4b3b', '#2f62e0', '#ffcf3a', '#19b28f', '#ff7fae'];
+      const offset = n => (n - 2) * 178;
       const rs = cols.map((c, n) => {
-        const gg = G(g, { transform: `translate(${-356 + n * 178} 0)` });
+        const gg = G(g, { transform: tr(offset(n), 0) });
         return rider(gg, {
           bike: { color: '#fffdf7', bars: 'drop', bell: false, saddle: '#16204a' }, backwards: n === 3,
           bird: { jersey: c, bib: '12385'[n], hat: 'helmet', hatColor: c }, pose: { lean: 0.42, neckAng: 1.12, neckLen: 54 },
@@ -889,7 +920,7 @@ export const SPECIMENS = [
           inst.kick = 1.8;
           inst.kickT = 2.2;
         },
-        beak: rs[4].beak, gulp: rs[4].gulp,
+        beak: () => add(rs[4].beak(), [offset(4), 0]), gulp: rs[4].gulp,
       };
     },
   },
@@ -905,24 +936,24 @@ export const SPECIMENS = [
     trick: L('Make a splash', '溅点水'),
     boxes: [['pelican', -84, -236, 196, 220], ['bicycle', -100, -110, 220, 120]],
     build({ g, inst, world }) {
-      const bobG = G(g);
-      const r = rider(bobG, { vehicle: waterBike(), bird: { legs: [36, 40], hat: 'cap', hatColor: '#2f62e0' }, gear: 2, cadence: (f) => f.s * 0.051 }); // pedals follow the distance covered, so they slow, stop and reverse with the boat
+      const bob = movingFrame(g);
+      const r = rider(bob.group, { vehicle: waterBike(), bird: { legs: [36, 40], hat: 'cap', hatColor: '#2f62e0' }, gear: 2, cadence: (f) => f.s * 0.051 }); // pedals follow the distance covered, so they slow, stop and reverse with the boat
       r.v.pts.r = 24;
-      stroke(bobG, 'M-110 4q10 -6 20 0t20 0M90 4q10 -6 20 0t20 0', '#fff', 3, { opacity: 0.8 });
+      stroke(bob.group, 'M-110 4q10 -6 20 0t20 0M90 4q10 -6 20 0t20 0', '#fff', 3, { opacity: 0.8 });
       const sp = pulse();
       let drip = 0;
       return {
         update(f) {
           const a = sp.step(f.dt);
-          set(bobG, 'transform', `translate(0 ${f1(Math.sin(f.t * 1.7) * 4)}) rotate(${f1(Math.sin(f.t * 1.3) * 2.2)})`);
+          bob.move(0, Math.sin(f.t * 1.7) * 4, Math.sin(f.t * 1.3) * 2.2);
           r.update(f);
           if ((drip -= f.dt) < 0) {
             drip = 0.3 - a * 0.24;
-            world.puff(...world.toView(inst, [-96, -20]), 'drop', { from: inst, vx: (-60 - Math.random() * 60) * inst.face, vy: -120 - a * 120, g: 500, ttl: 0.7 });
+            world.puff(...world.toView(inst, bob.point([-96, -20])), 'drop', { from: inst, vx: (-60 - Math.random() * 60) * inst.face, vy: -120 - a * 120, g: 500, ttl: 0.7 });
           }
         },
         trick: () => sp.go(1.6),
-        beak: r.beak, gulp: r.gulp,
+        beak: () => bob.point(r.beak()), gulp: r.gulp,
       };
     },
   },
@@ -1009,7 +1040,7 @@ export function remix(seed, n) {
     note: pick(REMARKS),
     ...(isUnicycle ? unicycleMarks : { checks: ['y', 'y', 'y'], verdict: { pass: true, text: L('Pass.', '通过。') } }),
     trick: L('Ring the bell', '按铃'),
-    boxes: [['pelican', -84, -268, 196, 250], ['bicycle', -124, -152, 250, 152]],
+    boxes: isUnicycle ? unicycleBoxes : [['pelican', -84, -268, 196, 250], ['bicycle', -124, -152, 250, 152]],
     build({ g, inst, world }) {
       const bird = { pal, hat, hatColor: pick(BIKE_COLORS), scarf: rnd() < 0.35 ? pick(BIKE_COLORS) : null, shades: rnd() < 0.2 };
       let r;
@@ -1019,7 +1050,12 @@ export function remix(seed, n) {
       else if (kind === 'race') r = rider(g, { bike: { color, bars: 'drop', bell: false }, bird, pose: { lean: 0.42, neckAng: 1.12, neckLen: 54 } });
       else r = rider(g, { bike: { color, fenders: rnd() < 0.4, basket: rnd() < 0.4, lamp: rnd() < 0.5 }, bird });
       return {
-        update: (f) => r.update(f, isUnicycle ? { flap: 0.2 + Math.sin(f.t * 3) * 0.2, flapF: 1.7, span: 70 } : null),
+        update(f) {
+          if (!isUnicycle) return r.update(f);
+          // The unicyclist has no handlebars, so the balancing wing answers the chick.
+          const wave = f.wave > 0 && f.wave < 1 ? Math.sin(Math.PI * f.wave) * (0.68 + 0.37 * Math.sin(20 * f.wave)) : 0;
+          return r.update(f, { flap: 0.2 + Math.sin(f.t * 3) * 0.2 - wave, flapF: 1.7 + wave * 0.18, span: 70 });
+        },
         trick() {
           world.puff(...world.toView(inst, [40, -170]), 'note', { from: inst, vy: -90, vx: 30 * inst.face, color: '#ef4b3b' });
           inst.kick = 1.5;

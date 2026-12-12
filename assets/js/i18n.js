@@ -2,6 +2,7 @@
 export const STR = {
   en: {
     title: 'Kaixin Deng',
+    description: 'Kaixin Deng’s research on language model evaluation, multimodal understanding, and computer vision.',
     skip: 'Skip to About',
     sceneLabel: 'Pelicans on a seaside road. Drag or use the arrow keys to explore.',
     lede: 'LLM evaluation & computer vision',
@@ -41,6 +42,7 @@ export const STR = {
   },
   zh: {
     title: '邓楷馨 · Kaixin Deng',
+    description: '邓楷馨的研究方向包括大语言模型评测、多模态理解和计算机视觉。',
     skip: '跳到个人简介',
     sceneLabel: '海滨骑行的鹈鹕。拖动或按左右方向键浏览。',
     lede: '邓楷馨 · 大模型评测与计算机视觉',
@@ -100,5 +102,6 @@ export function applyLang(lang) {
   for (const n of document.querySelectorAll('[data-i18n-aria]')) n.setAttribute('aria-label', s[n.dataset.i18nAria]);
   for (const n of document.querySelectorAll('[data-i18n-title]')) n.title = s[n.dataset.i18nTitle];
   document.title = s.title;
+  document.querySelector('meta[name="description"]').content = s.description;
   return s;
 }

@@ -54,6 +54,7 @@
     <link rel="modulepreload" href="assets/js/scene/starlight.js" />
     <link rel="modulepreload" href="assets/js/scene/audio.js" />
     <link rel="modulepreload" href="assets/js/scene/tracking.js" />
+    <link rel="modulepreload" href="assets/js/scene/triggers.js" />
     <link rel="modulepreload" href="assets/js/scene/world.js" />
     <script type="module" src="assets/js/main.js"></script>
     <script>
@@ -134,7 +135,7 @@
           <input id="c-time" type="range" min="0" max="24" step="0.25" value="12" />
           <button class="mini" id="c-now" type="button" data-i18n="cNow">Local time</button>
           <label for="c-wind"><span data-i18n="cWind">Wind</span> <output id="c-wind-out">Calm</output></label>
-          <input id="c-wind" type="range" min="-2.5" max="2.5" step="0.1" value="0" />
+          <input id="c-wind" type="range" min="-2.5" max="2.5" step="0.05" value="0" />
           <label class="season"><span data-i18n="season">Season</span>
             <select id="c-season">
               <option value="" data-i18n="auto">Automatic</option>

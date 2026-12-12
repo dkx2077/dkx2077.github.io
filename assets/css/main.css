@@ -229,7 +229,7 @@ html[data-phase='night']:not(.js) .scene::after {
 .moon { opacity: calc(0.25 + var(--lights) * 0.75); }
 .veil { fill: #101a4d; opacity: var(--veil); pointer-events: none; }
 .lights { opacity: var(--lights); pointer-events: none; }
-.beam { opacity: calc(var(--lights) * 0.5); }
+.beam { pointer-events: none; opacity: calc(var(--lights) * 0.5); }
 
 .spec {
   cursor: pointer;
@@ -244,6 +244,7 @@ html[data-phase='night']:not(.js) .scene::after {
   transition: opacity 0.25s;
 }
 .beach.is-ghost {
+  pointer-events: none;
   opacity: 0.16;
 }
 .spec .hit {
@@ -800,6 +801,8 @@ html[data-phase='night']:not(.js) .scene::after {
   pointer-events: none;
 }
 .scene:not([data-art], .is-starry) .loose-page { cursor: pointer; }
+.scene:is([data-art], .is-starry) .loose-page { pointer-events: none; }
+.world-svg.eval .spec { -webkit-touch-callout: none; }
 /* Keep the SVG hit map and the original high-resolution evaluation labels above the art. */
 .scene[data-art]:not(.revealing) .art-canvas { z-index: 1; }
 .scene[data-art]:not(.revealing) :is(.sky-svg, .monument),
@@ -1412,6 +1415,23 @@ html[data-phase='night'] .results .mk-q { color: #a3b0de; }
   .tool {
     height: 36px;
   }
+  /* Keep the clock shortcut beside its slider so the season control fits below the navigation. */
+  .conditions {
+    bottom: calc(var(--hud) + 12px);
+    max-height: calc(100% - var(--hud) - var(--roof) - 22px);
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 12px;
+    padding-block: 10px;
+  }
+  .conditions label,
+  #c-wind {
+    grid-column: 1 / -1;
+  }
+  .conditions label + input,
+  .conditions .mini {
+    margin-bottom: 0;
+  }
   .card {
     width: min(320px, 44%);
     bottom: calc(var(--hud) + 12px);
@@ -1450,6 +1470,7 @@ html[data-phase='night'] .results .mk-q { color: #a3b0de; }
     --muted: #505b78;
     --rule: #dcdedc;
     --link: #1f4fd0;
+    --mark: #ffe08a;
     color-scheme: light;
   }
   .scene {

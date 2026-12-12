@@ -1,5 +1,6 @@
 // The looping world: camera, lanes, specimens, thrown fish, evaluation overlays.
 import { el, G, R, P, C, E, T, set, show, f1, clamp, lerp, mod, wrapSigned, INK } from './svg.js';
+import { bikeAt } from './triggers.js';
 import { fish } from './parts.js';
 import { createTracker, detection, relation } from './tracking.js';
 import { buildScenery, W, CROSSING_X, HORIZON, depth } from './scenery.js';
@@ -45,6 +46,8 @@ export function createWorld(scene, hooks = {}) {
     far: G(svg), sea: G(svg), seaLane: G(svg), land: G(svg), lights: G(svg), farLane: G(svg), mid: G(svg), road: G(svg),
     fore: G(svg), skyLane: G(svg), fx: G(svg),
   };
+  // Beach furniture cannot intercept a tap on a rider out at sea.
+  L.land.setAttribute('pointer-events', 'none');
   R(svg, -6000, -6000, 20000, 12000, { class: 'veil' });
   L.glow = G(svg);
   L.anno = G(svg, { class: 'anno-layer', 'aria-hidden': 'true' });
@@ -77,6 +80,7 @@ export function createWorld(scene, hooks = {}) {
   }
 
   function layout() {
+    view.layout = (view.layout || 0) + 1;
     const r = scene.getBoundingClientRect();
     view.w = Math.max(1, r.width);
     view.h = Math.max(1, r.height);
@@ -190,6 +194,16 @@ export function createWorld(scene, hooks = {}) {
       E(inner, sh[0], 3, sh[1], 9, { class: 'shadow', fill: '#16204a', opacity: 0.2 });
     }
     i.api = def.build({ g: inner, inst: i, world: api }) || {};
+    // Combine the rider's own name with the lettering in the drawing. Native references
+    // follow translations and the moving counter without rewriting ARIA on every frame.
+    const lettering = inner.querySelectorAll('text');
+    if (lettering.length) {
+      root.id = 'rider-' + def.id;
+      inner.id = 'drawing-' + def.id;
+      root.setAttribute('aria-labelledby', root.id + ' ' + inner.id);
+      // Keep separate text nodes (jersey numbers, count and unit) distinct in plain text.
+      for (let j = 1; j < lettering.length; j++) lettering[j].before(' ');
+    }
     // generous transparent hit area
     R(inner, b[0], b[1], b[2], b[3], { class: 'hit', fill: 'transparent', rx: 12 });
     if (group === L.road) {
@@ -208,7 +222,7 @@ export function createWorld(scene, hooks = {}) {
     const name = i.def.name[state.lang] || i.def.name.en;
     const prompt = i.def.prompt[state.lang] || i.def.prompt.en;
     const text = name === prompt ? name : name + (state.lang === 'zh' ? '。' : '. ') + prompt;
-    i.root.setAttribute('aria-label', i.api.banner ? i.api.banner() + ' · ' + text : text);
+    i.root.setAttribute('aria-label', text);
     i.root.setAttribute('aria-expanded', selected === i); // a rider is a button that opens its card
   }
 
@@ -355,6 +369,7 @@ export function createWorld(scene, hooks = {}) {
     } else if (kind === 'drop') node = P(L.fx, 'M0 -8Q6 2 0 5Q-6 2 0 -8Z', { fill: o.color || '#8fd6f0', stroke: INK, 'stroke-width': 2 });
     else node = C(L.fx, 0, 0, o.r || 7, { fill: o.color || '#fffdf7', stroke: INK, 'stroke-width': 2, opacity: 0.9 });
     if (from && (kind === 'drop' || kind === 'dot')) from.root.after(node);
+    node.setAttribute('pointer-events', 'none');
     fx.push({ node, k, x, y, vx: (o.vx ?? (Math.random() - 0.5) * 40) * k, vy: (o.vy ?? -70) * k, g: (o.g ?? 0) * k, life: 0, ttl: o.ttl || 1.2, rot: o.rot || 0, grow: o.grow || 0 });
     if (fx.length > 90) fx.shift().node.remove();
   }
@@ -408,8 +423,9 @@ export function createWorld(scene, hooks = {}) {
   function throwFish(ux, uy) {
     let best = null, bd = 900;
     for (const i of instances) {
-      if (!i.vis || !i.api.beak) continue;
+      if (!i.vis || i.ghost || !i.api.beak) continue;
       const b = toView(i, i.api.beak());
+      if (b[0] < 0 || b[0] > view.vw || b[1] < view.top || b[1] > view.top + view.vh) continue;
       const d = Math.hypot(b[0] - ux, b[1] - uy);
       if (d < bd) (bd = d), (best = i);
     }
@@ -422,6 +438,7 @@ export function createWorld(scene, hooks = {}) {
       return;
     }
     const node = fish(L.fx);
+    node.setAttribute('pointer-events', 'none');
     node.isFeed = true;
     const end = best ? toView(best, best.api.beak()) : [ux + 40, Math.max(uy + 200, 880)];
     fx.push({ node, fish: true, from: [ux, uy], end, target: best, x: ux, y: uy, life: 0, ttl: best ? clamp(bd / 620, 0.55, 1.1) : 0.8 });
@@ -471,6 +488,7 @@ export function createWorld(scene, hooks = {}) {
   }
 
   function setEval(on) {
+    if (on !== state.evalOn && drag?.timer) cancelGesture();
     state.evalOn = on;
     svg.classList.toggle('eval', on);
     if (on) for (const i of instances) buildAnno(i);
@@ -517,33 +535,53 @@ export function createWorld(scene, hooks = {}) {
   /* --------------------------------------------------------------- input */
 
   let drag = null;
-  const bikeAt = (i, x, y) => i?.def.boxes?.some(([kind, l, t, w, h]) =>
-    kind === 'bicycle' && (x == null || (x >= l && x <= l + w && y >= t && y <= t + h)));
-  const activate = (hit, hold = false) => {
-    const i = instances.find((n) => n.root === hit);
+  const activate = (hit, hold = false, point) => {
+    const i = instances.find(n => n.root === hit);
     if (hold && !state.evalOn && i?.def.id === 'papers' && hooks.onPaper?.()) return;
     if (hold && state.evalOn && bikeAt(i) && hooks.onInspect?.()) return;
-    if (i && !hooks.onActivate?.(i)) selected === i ? trick(i) : select(i);
+    if (i && !hooks.onActivate?.(i, point)) selected === i ? trick(i) : select(i);
   };
-  svg.addEventListener('pointerdown', (e) => {
-    if (e.button || !e.isPrimary) return;
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, t: e.timeStamp, moved: false, v: 0, target: e.target };
+  function cancelGesture() {
+    if (!drag) return;
+    clearTimeout(drag.timer);
+    drag = null;
+    svg.classList.remove('is-dragging');
+  }
+  function startDrag(e, skyButton = null) {
+    if (!e.isPrimary) return cancelGesture();
+    if (e.button) return;
+    cancelGesture();
+    let target = e.target;
+    if (skyButton) {
+      // A loose sheet crossing the sun or moon remains catchable. Ignore the
+      // oversized invisible hit rectangles of riders when aiming at the sky.
+      const under = document.elementsFromPoint(e.clientX, e.clientY);
+      const paper = under.find(n => n.closest('.loose-page'));
+      if (paper) { target = paper; skyButton = null; }
+    }
+    const press = drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, t: e.timeStamp, moved: false, v: 0, target, skyButton };
     if (state.evalOn && hooks.onInspect) {
-      const i = instances.find(n => n.root === e.target.closest('.spec'));
-      const [x, y] = toUnits(e.clientX, e.clientY);
-      if (i && bikeAt(i, (x - i.sx) / (i.k * i.face), (y - i.y) / i.k)) {
+      const hit = target.closest('.spec');
+      const i = hit && instances.find(n => n.root === hit);
+      if (i && bikeAt(i, ...toUnits(press.x, press.y))) {
         if (e.pointerType === 'touch' && e.cancelable) e.preventDefault();
-        const press = drag;
         press.timer = setTimeout(() => {
-          if (press === drag && !press.moved && state.evalOn) press.handled = hooks.onInspect();
+          if (press === drag && !press.moved && state.evalOn && onScreen && !document.hidden) press.handled = hooks.onInspect();
         }, 540);
       }
     }
     // Keep the release even if a mouse leaves the scene before crossing the drag threshold.
     svg.setPointerCapture(e.pointerId);
-  });
+  }
+  svg.addEventListener('pointerdown', e => startDrag(e));
+  function bindSkyButton(button, action) {
+    // Keyboard and assistive clicks have no pointer gesture. Pointer taps
+    // use the same drag/cancellation policy as the rest of the panorama.
+    button.addEventListener('pointerdown', e => startDrag(e, button));
+    button.addEventListener('click', e => { if (!e.detail && !button.hidden) action(); });
+  }
   svg.addEventListener('pointermove', (e) => {
-    if (!drag || drag.id !== e.pointerId) return;
+    if (!drag || drag.handled || drag.id !== e.pointerId) return;
     const dx = e.clientX - drag.lx;
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 7) {
       clearTimeout(drag.timer);
@@ -565,25 +603,24 @@ export function createWorld(scene, hooks = {}) {
   const endDrag = (e) => {
     if (!drag || drag.id !== e.pointerId) return;
     const d = drag;
-    drag = null;
-    svg.classList.remove('is-dragging');
-    clearTimeout(d.timer);
+    cancelGesture();
     if (e.type !== 'pointerup' || d.handled) return;
     if (d.moved) {
       if (!still() && !reducedMotion.matches && e.timeStamp - d.t < 90) cam.vx = clamp(d.v, -2600, 2600);
       return;
     }
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 7) return;
+    if (d.skyButton) return d.skyButton.click();
     if (d.target.closest?.('.c-hill') && hooks.onHill?.()) return;
     if (d.target.closest?.('.loose-page') && hooks.onPaper?.()) return;
     const hit = d.target.closest?.('.spec');
-    if (hit) return activate(hit);
+    if (selected && hooks.repeatTap?.(selected, d)) return activate(selected.root, false, d);
+    if (hit) return activate(hit, false, d);
     const [ux, uy] = toUnits(e.clientX, e.clientY);
     if (api.onEmptyTap?.(ux, uy)) return; // someone else has a use for a tap on nothing
     throwFish(ux, uy);
   };
-  svg.ownerDocument?.defaultView?.addEventListener('blur', () => {
-    if (drag) endDrag({ pointerId: drag.id, type: 'blur' });
-  });
+  svg.ownerDocument?.defaultView?.addEventListener('blur', cancelGesture);
   svg.addEventListener('pointerup', endDrag);
   svg.addEventListener('pointercancel', endDrag);
   svg.addEventListener('lostpointercapture', endDrag);
@@ -648,7 +685,7 @@ export function createWorld(scene, hooks = {}) {
       if (Math.abs(cam.vx) < 2) cam.vx = 0;
     }
     applyView(snap ? 0 : dt);
-    scenery.update(state.t, cam, view, dt, state.wind, state.season);
+    scenery.update(state.t, cam, view, dt, state.wind, state.season, state.windT);
     if (crossing.red !== crossing.was || crossing.stale) {
       crossing.was = crossing.red;
       crossing.stale = false;
@@ -675,6 +712,7 @@ export function createWorld(scene, hooks = {}) {
     if (started && !suspended && onScreen && !document.hidden && raf === null) raf = requestAnimationFrame(frame);
   }
   function stop() {
+    cancelGesture();
     if (raf !== null) cancelAnimationFrame(raf);
     raf = last = null;
   }
@@ -684,19 +722,23 @@ export function createWorld(scene, hooks = {}) {
     onScreen ? requestFrame() : stop();
   }).observe(scene);
   // the words at the top are watched as well: they wrap differently in the other language, and once the typeface arrives
-  const resized = new ResizeObserver(() => {
+  function reflow() {
     layout();
     applyView(0);
     requestFrame();
-  });
+  }
+  const resized = new ResizeObserver(reflow);
+  // A late typeface can change kerning without resizing a block-level line.
+  document.fonts?.addEventListener('loadingdone', reflow);
   resized.observe(scene);
+  resized.observe(monument);
   const topbar = scene.querySelector('.topbar');
   if (topbar) resized.observe(topbar);
 
   const api = {
     L, view, cam, state, instances, crossing, scenery, svg, monument,
     onEmptyTap: null,
-    add, remove, select, deselect, trick, throwFish, ringAll, setEval, puff, toView, toUnits,
+    add, remove, select, deselect, trick, throwFish, ringAll, setEval, puff, toView, toUnits, bindSkyButton, cancelGesture,
     get selected() { return selected; },
     get effects() { return fx; },
     get fxCount() { return fx.length; },

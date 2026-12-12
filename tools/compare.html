@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>海滨公路 · 画风对照</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #eff4f4; color: #16204a; font: 15px/1.5 system-ui, sans-serif; }
+  main { width: min(100%, 1328px); padding: 24px; margin: auto; }
+  header, nav, footer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  header, footer { justify-content: space-between; }
+  h1 { margin: 0; font-size: 22px; letter-spacing: .02em; }
+  h1::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .45em;
+    border-radius: 50%; background: #ffcf3a; border: 2px solid; vertical-align: -.04em; }
+  select { padding: 7px 12px; font: inherit; color: inherit; background: white; border: 1.5px solid;
+    border-radius: 10px; min-height: 42px; }
+  :focus-visible, figure:focus-within { outline: 3px solid #2f62e0; outline-offset: 4px; }
+  figure { position: relative; isolation: isolate; overflow: hidden; margin: 18px auto 12px;
+    border-radius: 12px; background: #d1e6ec; box-shadow: 0 3px 14px #16204a14; }
+  iframe, #split { position: absolute; inset: 0; border: 0; }
+  iframe { transform-origin: top left; pointer-events: none; }
+  #edition { clip-path: inset(0 0 0 var(--cut)); }
+  #line { position: absolute; height: 100%; left: var(--cut); width: 2px; background: white;
+    box-shadow: 0 0 4px #16204a; transform: translateX(-50%); }
+  #line::after { content: "‹  ›"; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    border: 2px solid; border-radius: 50%; padding-bottom: 3px; color: #16204a; background: #ffcf3a;
+    width: 38px; font: bold 22px/35px system-ui; text-align: center; }
+  #split { width: 100%; height: 100%; opacity: 0; margin: 0; cursor: ew-resize; touch-action: pan-y; }
+  #split::-webkit-slider-thumb { appearance: none; width: 1px; }
+  #split::-moz-range-thumb { width: 1px; border: 0; }
+  footer { font-size: 14px; }
+  small { font-size: 13px; color: #485371; }
+  @media (max-width: 650px) {
+    main { padding: 14px; }
+    h1 { font-size: 18px; }
+    select { font-size: 14px; padding: 6px; }
+    nav { gap: 6px; }
+    small { order: 1; width: 100%; }
+  }
+</style>
+<main>
+  <header>
+    <h1>海滨公路 · 画风对照</h1>
+    <nav aria-label="预览设置">
+      <select id="art" aria-label="画风">
+        <option value="ukiyo">浮世绘</option>
+        <option value="blueprint">蓝晒工程图</option>
+        <option value="sketch">铅笔草稿</option>
+        <option value="pixel">像素世界</option>
+        <option value="citypop">City Pop</option>
+        <option value="silent">黑白默片</option>
+        <option value="ink">水墨留白</option>
+        <option value="starry">星月夜</option>
+      </select>
+      <select id="size" aria-label="屏幕尺寸">
+        <option value="1280x768">桌面 1280 × 768</option>
+        <option value="390x844">手机 390 × 844</option>
+        <option value="320x568">小屏 320 × 568</option>
+        <option value="568x320">横屏 568 × 320</option>
+      </select>
+    </nav>
+  </header>
+  <figure>
+    <iframe id="original" title="原景" inert tabindex="-1"></iframe>
+    <iframe id="edition" title="画风预览" inert tabindex="-1"></iframe>
+    <div id="line"></div>
+    <input id="split" type="range" min="0" max="100" value="45" aria-label="原景占比">
+  </figure>
+  <footer>
+    <strong>左 · 原景</strong>
+    <small>拖动分界线或使用左右方向键，也可按 Home 和 End 查看全图。</small>
+    <strong id="label"></strong>
+  </footer>
+</main>
+<script>
+  const art = document.querySelector('#art'), size = document.querySelector('#size');
+  const split = document.querySelector('#split'), frame = document.querySelector('figure');
+  const original = document.querySelector('#original'), edition = document.querySelector('#edition');
+  const root = document.querySelector('main');
+  if (matchMedia('(max-width: 600px)').matches) size.value = '390x844';
+  for (const page of [original, edition]) {
+    page.addEventListener('load', () => {
+      // Keep transient instructions and the exit control out of the split image.
+      const doc = page.contentDocument;
+      if (!doc?.head) return;
+      const css = doc.createElement('style');
+      css.textContent = '#starry-exit, #toast, #hint { display: none !important }';
+      doc.head.append(css);
+    });
+  }
+  function fit() {
+    const [w, h] = size.value.split('x').map(Number);
+    const available = root.clientWidth - 2 * parseFloat(getComputedStyle(root).paddingLeft);
+    const scale = Math.min(available / w, Math.max(300, innerHeight - 176) / h, 1);
+    frame.style.width = w * scale + 'px';
+    frame.style.height = h * scale + 'px';
+    for (const page of [original, edition]) {
+      page.width = w;
+      page.height = h;
+      page.style.transform = 'scale(' + scale + ')';
+    }
+  }
+  function position() {
+    frame.style.setProperty('--cut', split.value + '%');
+    document.querySelector('#line').hidden = split.value === '0' || split.value === '100';
+    split.setAttribute('aria-valuetext', '原景 ' + split.value + '%');
+  }
+  function showPair() {
+    const id = art.value;
+    const time = id === 'starry' ? 22 : id === 'ink' ? 6 : id === 'citypop' ? 18.5 : 12;
+    const base = '../index.html?lang=zh&season=summer&paused&hour=' + time + '&wind=' + (id === 'ink' ? 0 : 2);
+    if (original.getAttribute('src') !== base) original.src = base;
+    edition.src = base + (id === 'starry' ? '&starry' : '&art=' + id);
+    document.querySelector('#label').textContent = '右 · ' + art.selectedOptions[0].text;
+  }
+  split.addEventListener('input', position);
+  size.addEventListener('change', fit);
+  art.addEventListener('change', showPair);
+  window.addEventListener('resize', fit);
+  fit();
+  position();
+  showPair();
+</script>
+</html>

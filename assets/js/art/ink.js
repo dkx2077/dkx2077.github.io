@@ -29,24 +29,26 @@ function brush(c, [x, y, u, v, a, b], width, rnd) {
   }
   c.restore();
 }
-function signature(v) {
-  const { c, w, sky, compact, roof } = v, rnd = rng(95), two = v.two && !compact;
-  if (sky < 40) return;
-  const k = Math.min(w / (two ? 520 : 1050), sky / (two ? 320 : 275));
+function signature({ c, name, w }) {
+  if (!name) return;
+  const rnd = rng(95);
   c.save();
-  c.translate(w * (two ? 0.15 : compact ? 0.13 : 0.18), compact ? 470 - v.nameBand + 28 : roof + sky * (two ? 0.13 : 0.57));
-  c.scale(k, k);
-  c.transform(1, -0.025, -0.045, 1, 0, 0);
-  for (const [j, word] of (two ? ['KAIXIN','DENG'] : ['KAIXIN DENG']).entries()) {
-    for (const [i, letter] of [...word].entries()) {
-      c.save();
-      c.translate(i * 65 + j * 61, j * 97 + rnd() * 4);
-      c.rotate(rnd() * 0.075 - 0.033);
-      for (const d of strokes[letter]) brush(c, d, 6.3 + rnd() * 3, rnd);
-      c.restore();
-    }
+  c.globalAlpha *= name.opacity;
+  for (const { ch, x, w, y } of name.glyphs) {
+    c.save();
+    c.translate(x + w / 2, y - name.cap);
+    c.scale(w / (ch === 'I' ? 47 : 62), name.cap / 70);
+    c.rotate(rnd() * 0.045 - 0.018);
+    c.translate(-25, 0);
+    for (const d of strokes[ch]) brush(c, d, 6.3 + rnd() * 3, rnd);
+    c.restore();
   }
-  c.translate(two ? 323 : 721, two ? 142 : 45);
+  const last = name.glyphs.at(-1);
+  const k = Math.min(name.cap / 88, (w - last.x - last.w) / 50);
+  if (k <= 0) { c.restore(); return; } // The seal is outside the zoomed view.
+  c.translate(last.x + last.w + 4 * k, last.y - k * 43);
+  c.scale(k, k);
+  c.rotate(-0.04);
   c.fillStyle = '#b93326';
   c.fillRect(0, 0, 34, 36);
   paint(c, 'M3 4H31V32H3ZM7 10H15Q15 22 7 26M7 15L16 25M20 28V9H27L24 16Q30 23 22 23', null, '#fff4dc', 1.8);
@@ -112,24 +114,58 @@ function back(v) {
   const { c, w, h, top, t, two, drift } = v, rnd = rng(46);
   c.fillStyle = sheet;
   c.fillRect(0, top, w, h);
+  const { x, y, r } = v.orb;
+  if (y < 470) dot(c, x, y, r, v.world.scenery.moonAt().up ? '#cccfc8ab' : '#bb4838b3');
+  for (const { x, y, r } of v.clouds) {
+    const mist = c.createRadialGradient(x, y, 0, x, y, r * 1.4);
+    mist.addColorStop(0, '#5e776a22');
+    mist.addColorStop(1, '#5e776a00');
+    c.save();
+    c.translate(0, y * 0.74);
+    c.scale(1, 0.26);
+    dot(c, x, y, 1.4 * r, mist);
+    c.restore();
+  }
   const height = two ? 224 : Math.min(121, Math.max(54, v.sky * 0.39));
   ridges(v, height);
   for (let i = 0; i < 33; i++) {
     const x = mod(w * rnd() + drift * 13 + t * 3, w + 380) - 180, y = 426 + rnd() * 61;
     paint(c, `M${x} ${y}q160 -6 350 2`, null, '#faf9ee66', 2 + rnd() * 9);
   }
-  signature(v);
   for (let i = 0; i < 65; i++) {
     const x = rnd() * w, y = 473 + 232 * rnd(), d = 35 + 281 * rnd();
     paint(c, `M${x} ${y}q${d / 2} ${Math.sin(t + i) * 5} ${d} 0`, null, '#3d514664', rnd() * 1.9);
   }
   for (let i = 0; i < 7; i++) {
     c.save();
-    c.translate(mod(0.51 * w + t * 12 + drift * 23 + i * 43, w), 411 - 30 * Math.sin(i + 0.6) - height * 0.17);
+    c.translate(mod(0.51 * w + t * 12 + drift * 23 + i * 43, w), (v.name?.top ?? 411) - 24 - 17 * Math.sin(i + 0.6));
     const a = 7 + Math.sin(3 * t + i * 1.3) * 5;
     paint(c, `M-13 -${a}Q-4 -5 0 0Q6 -9 15 -${a}Q6 -4 0 3Z`, grey);
     c.restore();
   }
+  signature(v);
+}
+
+// Sparse timber lines and dry, upturned eaves. Bare paper between the posts.
+function furniture({ c }, kind) {
+  if (kind === 'hut') {
+    paint(c, 'M0 0V-242H250V0Z', '#faf9eecc');
+    paint(c, 'M-39 -228Q37 -251 125 -372Q217 -255 290 -229Q207 -219 125 -314Q34 -217 -39 -228', black);
+    paint(c, 'M-11 -231L11 -199H238L263 -231L125 -333Z', '#91998988');
+    paint(c, 'M0 -215V0M250 -217V0M58 -202V0M154 -205V0M-6 -191H256M-4 -12H255', null, grey, 5);
+    paint(c, 'M58 -182H154V0H58Z', '#25362fa6');
+    for (let x = 167; x < 247; x += 13) paint(c, `M${x} -162v99`, null, grey, 3);
+    paint(c, 'M-20 -216Q108 -201 270 -216M-12 -233Q120 -220 264 -235', null, black, 4);
+  } else if (kind === 'parasol') {
+    paint(c, 'M0 0L3 -365', null, black, 7);
+    paint(c, 'M-168 -256Q-55 -332 0 -343Q87 -313 168 -256Z', '#a33c2acc');
+    for (let x = -154; x <= 160; x += 33) paint(c, `M0 -343L${x} -255`, null, '#f8f7ee8c', 3);
+  } else if (kind === 'lamp') {
+    paint(c, 'M0 0V-462M-23 -456L153 -463M110 -458v16M110 -377v32', null, black, 8);
+    paint(c, 'M87 -443h46l8 18l-10 48H89L78 -425Z', '#c7462b', black, 4);
+    paint(c, 'M79 -432h62M83 -390h54', null, sheet, 3);
+  } else return false;
+  return true;
 }
 function after({ c, wind, t, layer, canvas, h, top }, n) {
   if (!n.wheel || layer !== 'road') return;
@@ -159,8 +195,9 @@ function fish({ c, wind }, f, u) {
 }
 export function enter(scene, world) {
   return mount(scene, world, 'ink', ({ c }) => ({
-    ink: black, paper: sheet, back, fish, after, texture: paper(c, 14, true),
-    ground: { paint: '#55666130', curb: '#35473a28', apronD: '#43564a3c' },
+    ink: black, paper: sheet, back, furniture, fish, after, texture: paper(c, 14, true),
+    ground: { sand: '#edece080', prom: '#ecebdd78', promLine: '#485f5444', rail: '#34483e88', verge: '#89958759',
+      hill: '#7f918979', foam: '#4058474d', paint: '#55666130', curb: '#35473a28', apronD: '#43564a3c' },
     color(s) {
       const t = tone(s);
       return t > 194 ? sheet : t > 123 ? '#adb8ae' : t > 81 ? grey : black;

@@ -62,3 +62,40 @@ function neckEnd(d) {
 }
 
 export { applyTf, num, shapePath, neckEnd };
+
+// Read the laid-out heading, including CSS wrapping, kerning and camera zoom.
+// Starry paints a mask in CSS pixels. The other renderers project it into world units.
+export function readMonument(scene, monument, ctx, zoom = 1) {
+  const base = scene.getBoundingClientRect(), cs = getComputedStyle(monument), range = document.createRange(), glyphs = [];
+  const fs = (parseFloat(cs.fontSize) || 100) * zoom;
+  const words = [];
+  for (const sp of monument.querySelectorAll('span')) {
+    const node = sp.firstChild, box = sp.getBoundingClientRect();
+    if (!node || node.nodeType !== 3) continue;
+    const start = glyphs.length;
+    for (let n = 0; n < node.data.length; n++) {
+      range.setStart(node, n);
+      range.setEnd(node, n + 1);
+      const r = range.getBoundingClientRect();
+      glyphs.push({ ch: node.data[n].toUpperCase(), x: r.left - base.left, w: r.width, top: box.top - base.top, h: box.height });
+    }
+    if (glyphs.length > start) words.push(glyphs.slice(start));
+  }
+  if (!glyphs.length) return null;
+  const font = `${cs.fontWeight} expanded ${fs}px ${cs.fontFamily}`;
+  ctx.save();
+  ctx.font = font;
+  const m = ctx.measureText('K'), asc = m.fontBoundingBoxAscent || fs * 0.88, desc = m.fontBoundingBoxDescent || fs * 0.21, cap = m.actualBoundingBoxAscent || fs * 0.7;
+  ctx.restore();
+  let y0 = 1e9, y1 = -1e9;
+  for (const g of glyphs) {
+    g.y = g.top + (g.h - asc - desc) / 2 + asc; // its baseline
+    y0 = Math.min(y0, g.y - cap);
+    y1 = Math.max(y1, g.y);
+  }
+  return { glyphs, words, font, fs, cap, y0, y1 };
+}
+
+export function monumentKey(view) {
+  return [view.layout, view.hz, view.mz, view.w, view.h].join('|');
+}

@@ -1,7 +1,7 @@
 // The original SVG remains the hit map and the accessibility tree. The canvas reads
 // its live poses in world units, including the camera, lane depth and wind transforms.
 import { rng, TAU } from '../scene/svg.js';
-import { applyTf, num, shapePath, neckEnd } from './geometry.js';
+import { readMonument, monumentKey, applyTf, num, shapePath, neckEnd } from './geometry.js';
 
 export function paint(c, p, fill, stroke, width = 1) {
   if (typeof p === 'string') p = new Path2D(p);
@@ -39,26 +39,43 @@ export function paper(c, strength, fibers = false, seed = 342) {
   return c.createPattern(tile, 'repeat');
 }
 
-export function title(v, color, options = {}) {
-  const { c, w, sky, roof, compact } = v;
-  const two = v.two && !compact;
-  if (sky < 45) return;
-  // In prints with a high title the flying rider passes through the gap between words.
-  const split = !v.two && options.split;
-  const lines = two || split ? ['KAIXIN', 'DENG'] : ['KAIXIN DENG'];
-  const h = Math.min(w * (two ? 0.18 : compact ? 0.078 : 0.1), sky * (two ? 0.255 : 0.42)) * (options.size || 1);
-  const top = compact ? 470 - v.nameBand + 14 : roof + (sky - h * (two ? 2.1 : 1)) * (options.at ?? 0.4);
+// Keep the page's actual line breaks and baselines. Reading layout is expensive, so
+// only remeasure on a new layout or camera transform, not on every animation frame.
+function positionName(v) {
+  const { c, scene, world, view, s, top } = v;
+  const key = monumentKey(view);
+  if (key !== v.nameKey) {
+    v.nameKey = key;
+    v.measured = readMonument(scene, world.monument, c, view.mz);
+  }
+  if (!v.measured) return null;
+  if (v.name && v.name.layout === v.measured && v.name.s === s && v.name.origin === top) return v.name;
+  const { glyphs, words, cap, y0 } = v.measured;
+  const project = g => ({ ch: g.ch, x: g.x / s, w: g.w / s, y: top + g.y / s });
+  return {
+    layout: v.measured, s, origin: top, glyphs: glyphs.map(project), cap: cap / s, top: top + y0 / s,
+    opacity: parseFloat(world.monument.style.opacity || 1),
+    words: words.map(row => {
+      const first = row[0], last = row.at(-1);
+      return { text: row.map(g => g.ch).join(''), x: first.x / s,
+        w: (last.x + last.w - first.x) / s, y: top + first.y / s };
+    }),
+  };
+}
+
+export function title({ c, name }, { font = '900 expanded 150px "Archivo Name", Archivo, sans-serif', draw }) {
+  if (!name) return;
   c.save();
-  c.font = options.font || '900 150px "Archivo Name", Archivo, sans-serif';
+  c.globalAlpha *= name.opacity;
+  c.font = font;
   c.textAlign = 'center';
-  for (const [i, word] of lines.entries()) {
-    const m = c.measureText(word), cap = m.actualBoundingBoxAscent || 106;
-    const width = split ? w * (i ? 0.293 : 0.437) : Math.min(w * (i ? 0.7 : 0.91), m.width * h / cap * 1.48) * (options.width || 1);
+  c.textBaseline = 'alphabetic';
+  for (const { text, x, w, y } of name.words) {
+    const m = c.measureText(text), cap = m.actualBoundingBoxAscent || 106;
     c.save();
-    c.translate(w * (split ? (i ? 0.749 : 0.262) : (options.x ?? 0.5)), top + h + (two ? i * h * 1.09 : 0));
-    c.scale(width / m.width, h / cap);
-    if (options.draw) options.draw(c, word);
-    else { c.fillStyle = color; c.fillText(word, 0, 0); }
+    c.translate(x + w / 2, y);
+    c.scale(w / m.width, name.cap / cap);
+    draw(c, text, m.width, cap);
     c.restore();
   }
   c.restore();
@@ -71,22 +88,50 @@ export function tone(hex) {
   return ((a >> 16) * 3 + ((a >> 8) & 255) * 6 + (a & 255)) / 10;
 }
 
-const skip = new Set(['veil', 'beam', 'lights', 'starlight']);
+const skip = new Set(['c-sea1', 'veil', 'lights']);
 function walk(v, n) {
   const { c, style, layer } = v;
   const tag = n.localName, cls = n.getAttribute('class') || '';
   if (n.getAttribute('display') === 'none' || skip.has(cls) || tag === 'defs') return;
   if (cls === 'hit' && n.parentNode.parentNode !== v.focus) return;
-  const opacity = n.getAttribute('opacity');
-  if (opacity === '0' && cls !== 'hit') return;
+  // The stylesheet controls real headlights and the lighthouse independently of SVG opacity.
+  const opacity = cls === 'beam' ? v.world.scenery.palette.lights * 0.35 : n.getAttribute('opacity');
+  if ((opacity === '0' || opacity === 0) && cls !== 'hit') return;
   c.save();
   if (opacity !== null) c.globalAlpha *= +opacity;
   if (cls.includes('is-ghost')) c.globalAlpha *= 0.16;
   const tf = n.getAttribute('transform');
   if (tf) applyTf(n, tf, c);
-  if (tag === 'use') {
+  // The original boardwalk wraps around the camera, with two <use> copies.
+  // Cull whole strips and hidden buildings before painting their detail.
+  const kind = tag === 'g' && n.getAttribute('data-f');
+  if (kind || n.id?.startsWith('tile-')) {
+    const { a, e } = c.getTransform();
+    const extent = kind ? 360 : Math.abs(num(n.nextElementSibling, 'x')) + 360;
+    if (e - 360 * a > v.canvas.width || e + extent * a < 0) {
+      c.restore();
+      return;
+    }
+  }
+  if (cls.startsWith('pennant') || cls === 'tuft') {
+    const pivot = cls === 'tuft' ? 0 : (n._my ??= parseFloat(n.getAttribute('d').split(' ')[1]));
+    const deg = cls === 'tuft' ? -v.lean.b * 0.45 : cls === 'pennant' ? v.lean.a : v.lean.b;
+    const skew = Math.tan(deg * Math.PI / 180);
+    c.transform(1, 0, skew, 1, -skew * pivot, 0);
+  }
+  if (cls === 'beam') {
+    const beacon = layer === 'far';
+    const g = c.createLinearGradient(beacon ? 0 : 78, 0, beacon ? -520 : 228, 0);
+    g.addColorStop(0, style.light || '#fff4b9');
+    g.addColorStop(1, 'transparent');
+    paint(c, shapePath(n, tag), g);
+  } else if (tag === 'use') {
     c.translate(num(n, 'x'), num(n, 'y'));
     walk(v, n.parentNode.firstElementChild);
+  } else if (kind && style.furniture?.(v, kind, n)) {
+    // Snow is a separate live attachment, including when a season changes mid-scene.
+    const roof = n.lastElementChild;
+    if (roof?.getAttribute('data-weather') === 'snow') walk(v, roof);
   } else if (style.before?.(v, n, cls)) {
     // Replaced by a hand-drawn detail in this edition.
   } else if (tag === 'g') {
@@ -119,7 +164,8 @@ function walk(v, n) {
         paint(c, p, null, '#faad20', 5 / v.s);
       } else if (p) {
         const fill = cls.startsWith('c-') ? style.ground[cls.slice(2)] : color(n.getAttribute('fill'));
-        const stroke = color(n.getAttribute('stroke'), true), width = num(n, 'stroke-width') || 1;
+        const stroke = cls === 's-rail' ? style.ground.rail : cls === 's-promline' ? style.ground.promLine : color(n.getAttribute('stroke'), true);
+        const width = num(n, 'stroke-width') || 1;
         const dash = n.getAttribute('stroke-dasharray');
         if (dash && !cap) c.setLineDash(dash.split(/[ ,]+/).map(Number));
         if (n.hasAttribute('fill-opacity')) c.globalAlpha *= num(n, 'fill-opacity');
@@ -150,16 +196,27 @@ function draw(v) {
   const roof = top + view.roof / s;
   const focus = document.activeElement;
   Object.assign(v, { w, h, s, top, bottom: top + h, roof, sky: 470 - roof, t: state.t, wind: state.wind,
-    two: v.narrow.matches, nameBand: (view.nameHeight * 0.95 + 5) / s, focus: focus?.matches('.spec:focus-visible') ? focus : null });
-  // On short phones the flying lane crosses the usual two-line lockup.
-  // Place one row just below the real flight baseline and above the scenery.
-  v.compact = v.two && v.sky < w * 1.05 && v.nameBand < v.sky;
+    lean: world.scenery.leanAt(), focus: focus?.matches('.spec:focus-visible') ? focus : null });
+  const moon = world.scenery.moonAt();
+  v.orb = moon.up ? moon : world.scenery.sunsetAt();
+  v.clouds = world.scenery.cloudsAt().filter(({ x, y, r }) => x >= -r && x <= w + r && y >= top - r && y < 470);
+  v.name = positionName(v);
+  v.two = !!v.name && v.name.words[0].y !== v.name.words.at(-1).y;
   c.setTransform(W / w, 0, 0, H / h, 0, -top * H / h);
   c.lineCap = c.lineJoin = 'round';
   c.save();
   style.back(v);
   c.restore();
-  for (const layer of ['seaLane', 'farLane', 'mid', 'road', 'fore', 'skyLane', 'fx', 'anno']) {
+  if (state.meteor) {
+    const { x, y, tx, ty, alpha } = state.meteor;
+    c.save();
+    c.globalAlpha = alpha;
+    const color = style.light || style.ink;
+    paint(c, `M${tx} ${ty}L${x} ${y}`, null, color, 1.5 / s);
+    dot(c, x, y, 2.5 / s, color);
+    c.restore();
+  }
+  for (const layer of ['far', 'seaLane', 'land', 'farLane', 'mid', 'road', 'fore', 'skyLane', 'fx', 'anno']) {
     if (layer === 'anno' && !style.drawAnno) continue;
     if (layer === 'farLane') {
       const lamp = v.lamp;
@@ -168,7 +225,6 @@ function draw(v) {
         applyTf(lamp, lamp.getAttribute('transform'), c);
         const power = num(lamp, 'opacity');
         c.globalAlpha *= power;
-        paint(c, 'M-48 191V-10H0', null, style.ink, 6);
         paint(c, 'M-10 0L-134 268H134L10 0Z', '#ffdd724d');
         dot(c, 0, 0, 24 + power * 48, '#ffef8d55');
         dot(c, 0, 0, 11, '#fff7b8');
@@ -180,6 +236,7 @@ function draw(v) {
       if (n.isFeed && style.fish) continue;
       walk(v, n);
     }
+    if (layer === 'far' && v.reflections) walk(v, v.reflections);
     if (layer === 'mid') style.road?.(v);
     if (layer === 'fx' && style.fish) feeds(v);
   }
@@ -201,8 +258,8 @@ export function mount(scene, world, id, create) {
   canvas.className = 'art-canvas';
   canvas.setAttribute('aria-hidden', 'true');
   const c = canvas.getContext('2d', { willReadFrequently: id === 'pixel' });
-  const narrow = matchMedia('(max-width: 720px) and (min-height: 540px), (max-width: 540px)');
-  const v = { c, world, canvas, view: world.view, drift: 0, narrow };
+  const v = { c, scene, world, canvas, view: world.view, drift: 0 };
+  v.reflections = world.L.sea.querySelector('.starlight');
   v.lamp = world.L.lights.querySelector('.pedal-light');
   const style = v.style = create(v);
   draw(v);
@@ -210,15 +267,20 @@ export function mount(scene, world, id, create) {
   scene.style.setProperty('--art-ink', style.ink);
   scene.style.setProperty('--art-paper', style.paper);
   world.svg.after(canvas);
+  let intro;
   if (!world.still && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const intro = canvas.animate?.(style.reveal || [{ opacity: 0 }, { opacity: 1 }], { duration: style.reveal ? 760 : 380, easing: 'ease-out' });
+    intro = canvas.animate?.(style.reveal || [{ opacity: 0 }, { opacity: 1 }], { duration: style.reveal ? 760 : 380, easing: 'ease-out' });
     if (intro) {
       scene.classList.add('revealing');
-      intro.onfinish = () => { if (canvas.isConnected) scene.classList.remove('revealing'); };
+      intro.onfinish = () => {
+        if (canvas.isConnected) scene.classList.remove('revealing');
+        intro = null;
+      };
     }
   }
   let elapsed = 0;
   const detach = world.useRenderer(dt => {
+    if (world.still && intro) intro.finish();
     elapsed += dt;
     if (!world.still && elapsed < 1 / (style.fps || 36) - 0.001) return;
     world.headless(elapsed);
@@ -228,6 +290,7 @@ export function mount(scene, world, id, create) {
   });
   return { id, exit() {
     detach();
+    intro?.cancel();
     canvas.remove();
     scene.classList.remove('revealing');
     delete scene.dataset.art;

@@ -90,9 +90,11 @@ function winterBreath(world) {
         puffs.set(i, cloud);
       }
       const [x, y] = world.toView(i, i.api.beak());
-      const drift = (i.face * 26 + state.wind * 14 - i.v * 0.25) * age;
+      // The thinker faces the parked bike, opposite the local drawing's forward axis.
+      const direction = i.face * (i.def.beakDirection ?? 1);
+      const drift = (direction * 26 + state.wind * 14 - i.v * 0.25) * age;
       show(cloud, !i.ghost);
-      set(cloud, 'transform', tr(x + (i.face * 40 + drift) * i.k, y - (14 + 46 * age) * i.k, -12 * i.face, i.k * (0.5 + age)));
+      set(cloud, 'transform', tr(x + (direction * 40 + drift) * i.k, y - (14 + 46 * age) * i.k, -12 * direction, i.k * (0.5 + age)));
       set(cloud, 'opacity', f1(0.55 * Math.sin(Math.PI * age / 0.92)));
     }
   };

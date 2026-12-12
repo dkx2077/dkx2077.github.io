@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setupCrossing } from '../assets/js/scene/crossing.js';
+import { readFile } from 'node:fs/promises';
+import { chickStep, setupCrossing } from '../assets/js/scene/crossing.js';
 import { setupEncounters, cheerAlongside } from '../assets/js/scene/encounters.js';
 import { createTracker, detection, relation } from '../assets/js/scene/tracking.js';
+import { SPECIMENS, remix } from '../assets/js/scene/specimens.js';
+import { bikeAt } from '../assets/js/scene/triggers.js';
 import { STR } from '../assets/js/i18n.js';
 
 function rig(t) {
@@ -60,7 +63,14 @@ test('traffic waits for the last chick to turn, catch the fish and finish crossi
   assert.equal(youngest.lastChild.attrs.display, 'inline');
   step(0.2);
   assert.equal(youngest.attrs.transform, freeze);
-  step(3.6);
+  assert.equal(chickStep(5).reaching, 0);
+  const near = youngest.firstElementChild.lastChild;
+  let lifted = false;
+  for (let n = 0; n < 72; n++) {
+    step(0.05);
+    if (near.joints.foot[1] < -5) lifted = true;
+  }
+  assert.ok(lifted, 'the chick must take steps again after the catch');
   assert.equal(world.crossing.red, true);
   assert.equal(youngest.attrs.display, 'inline');
   step(1.6);
@@ -109,6 +119,41 @@ test('the nearest visible oncoming rider answers the chick', t => {
   for (const i of [far, hidden, chick]) assert.equal(i.waveAt, undefined);
 });
 
+test('winter breath leaves the mirrored thinker on the bill side', t => {
+  const { world, step, rider, node } = rig(t);
+  for (const id of ['papers', 'overfit', 'finetune']) rider(id).api = {};
+  const i = rider('thinker');
+  i.def = SPECIMENS.find(d => d.id === 'thinker');
+  i.api = i.def.build({ g: node(), inst: i, world });
+  i.api.update({ t: 0, dt: 0, s: 0, v: 0, wind: 0 });
+  i.v = i.phase = 0;
+  let cloud;
+  i.root = { after(n) { cloud = n; } };
+  world.toView = (_, point) => point;
+  world.state.season = 'winter';
+  setupEncounters(world);
+  step(0.4);
+  const x = parseFloat(cloud.attrs.transform.slice('translate('.length));
+  assert.ok(x < i.api.beak()[0] - 35);
+});
+
+test('a generated unicyclist has a narrow wheel target and waves with its free wing', t => {
+  const { world, rider, node } = rig(t);
+  const d = remix(4, 22), i = rider(d.id), g = node();
+  i.def = d;
+  assert.deepEqual(d.boxes, SPECIMENS.find(d => d.id === 'unicycle').boxes);
+  assert.equal(bikeAt(i, i.sx, i.y - 50 * i.k), true);
+  assert.equal(bikeAt(i, i.sx + 110 * i.k, i.y - 50 * i.k), false);
+  const api = d.build({ g, inst: i, world });
+  const pose = wave => {
+    api.update({ t: 1, dt: 0, s: 90, v: 90, wind: 0, wave });
+    return g.lastChild.lastChild.attrs.d;
+  };
+  const idle = pose(0);
+  assert.notEqual(pose(0.5), idle);
+  assert.equal(pose(1), idle);
+});
+
 test('the relation reverses the arrow without swapping nouns in either language', t => {
   const { node } = rig(t);
   for (const lang of ['en', 'zh']) {
@@ -151,4 +196,12 @@ test('an occluded tracker recovers, the false sign clears, and a sprint restores
   assert.equal(gym.frame.attrs.display, 'inline');
   assert.equal(gym.search.attrs.display, 'none');
   assert.deepEqual(gym.def.checks, ['y', 'y', 'y']);
+});
+
+test('the standalone contact sheet avoids the homepage scene visibility and sizing rules', async () => {
+  const sheet = await readFile(new URL('../tools/sheet.html', import.meta.url), 'utf8');
+  const svg = sheet.match(/<svg\b[^>]*>/)?.[0];
+  assert.ok(svg);
+  assert.doesNotMatch(svg, /\bworld-svg\b/);
+  for (const dimension of ['width', 'height', 'viewBox']) assert.ok(sheet.includes("s.setAttribute('" + dimension + "'"));
 });
